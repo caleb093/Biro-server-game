@@ -6,6 +6,7 @@
 // browser, so the server can't tell a real win from a faked one.
 
 import { ArchetypeId } from "./archetypes";
+import { SKINS, SkinId, SkinTier } from "./skins";
 import { MatchEndReason } from "../models/matchSchema";
 
 // What each biro costs. 0 = everyone has it. Keep in sync with `price` in the
@@ -22,6 +23,17 @@ export const isFreeBiro = (id: ArchetypeId) => BIRO_PRICES[id] === 0;
 
 export const ownsBiro = (owned: readonly string[] | null | undefined, id: ArchetypeId) =>
     isFreeBiro(id) || (owned ?? []).includes(id);
+
+// Skin prices by tier, the same for every biro. Legendary skins are real money only
+// (null = can't be bought with coins; on sale once card payments are added).
+// Keep in sync with SKIN_PRICES in the frontend's skins.ts.
+export const SKIN_PRICES: Record<SkinTier, number | null> = {
+    regular: 400,
+    rare: 800,
+    legendary: null,
+};
+
+export const skinPrice = (id: SkinId) => SKIN_PRICES[SKINS[id].tier];
 
 export const MATCH_COINS = {
     win: 30,

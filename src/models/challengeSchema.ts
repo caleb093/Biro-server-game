@@ -1,5 +1,6 @@
 import mongoose, { Schema, Types, HydratedDocument } from "mongoose";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
+import { SKIN_IDS, SkinId } from "../game/skins";
 
 // A direct invite from one player to another. Lives in MongoDB (not memory)
 // because the invited player may be offline — they see it next time they open
@@ -15,6 +16,7 @@ export interface IChallenge {
     to: Types.ObjectId;
     toUsername: string;
     archetype: ArchetypeId; // the challenger's biro, locked in when sending
+    skin: SkinId | null;    // and its skin (null = default look)
     message: string;
     expiresAt: Date;
     createdAt: Date;
@@ -29,6 +31,7 @@ const challengeSchema = new Schema<IChallenge>(
         to: { type: Schema.Types.ObjectId, ref: "User", required: true },
         toUsername: { type: String, required: true },
         archetype: { type: String, enum: ARCHETYPE_IDS, required: true },
+        skin: { type: String, enum: [...SKIN_IDS, null], default: null },
         message: { type: String, default: "", maxlength: CHALLENGE_MESSAGE_MAX },
         expiresAt: { type: Date, required: true },
     },

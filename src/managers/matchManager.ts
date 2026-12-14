@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { ArchetypeId, DEFAULT_ARCHETYPE } from "../game/archetypes";
+import { SkinId } from "../game/skins";
 import {
     Pen,
     Seat,
@@ -105,23 +106,24 @@ class MatchManager {
     // ── Creation & setup ────────────────────────────────────────────────────
 
     // Pair two online players. Seats are assigned randomly; seat 1 flicks first.
-    // `presetArchetypes` lets a challenger skip setup (they chose when sending).
+    // `presets` lets a challenger skip setup (they chose their biro + skin when sending).
     createMatch(
         a: PlayerIdentity,
         b: PlayerIdentity,
-        opts: { source: BiroMatch["source"]; presetArchetypes?: Record<string, ArchetypeId> }
+        opts: { source: BiroMatch["source"]; presets?: Record<string, { archetype: ArchetypeId; skin: SkinId | null }> }
     ): BiroMatch {
         if (a.userId === b.userId) throw new Error("Cannot create a match against yourself");
         if (this.isInMatch(a.userId) || this.isInMatch(b.userId)) throw new Error("PLAYER_ALREADY_IN_MATCH");
 
         const [first, second] = Math.random() < 0.5 ? [a, b] : [b, a];
         const makePlayer = (p: PlayerIdentity, seat: Seat): BiroPlayer => {
-            const preset = opts.presetArchetypes?.[p.userId] ?? null;
+            const preset = opts.presets?.[p.userId] ?? null;
             return {
                 userId: p.userId,
                 username: p.username,
                 seat,
-                archetype: preset,
+                archetype: preset?.archetype ?? null,
+                skin: preset?.skin ?? null,
                 ready: preset !== null,
                 missedTurns: 0,
                 disconnectedAt: null,
@@ -162,7 +164,7 @@ class MatchManager {
         return match;
     }
 
-    submitSetup(matchId: string, userId: string, archetype: ArchetypeId): Result {
+    submitSetup(matchId: string, userId: string, archetype: ArchetypeId, skin: SkinId | null = null): Result {
         const r = this.resolve(matchId, userId);
         if (!r.ok) return r;
         const { match, player } = r;
@@ -171,6 +173,7 @@ class MatchManager {
         if (player.ready) return { ok: false, error: "ALREADY_READY" };
 
         player.archetype = archetype;
+        player.skin = skin;
         player.ready = true;
         this.server.to(matchRoom(match.id)).emit("biro_player_ready", { matchId: match.id, seat: player.seat });
 
@@ -184,6 +187,7 @@ class MatchManager {
         for (const p of match.players) {
             if (!p.ready) {
                 p.archetype = DEFAULT_ARCHETYPE;
+                p.skin = null;
                 p.ready = true;
             }
         }
@@ -289,7 +293,7 @@ class MatchManager {
             frames: sim.frames,
             frameMs: PLAYBACK_FRAME_MS,
             durationMs: sim.durationMs,
-            pens: match.pens.map(penView),
+            pens: pensView(match),
         });
 
         // Wait for clients to finish the playback before moving on.
@@ -487,6 +491,7 @@ class MatchManager {
             userId: p.userId,
             username: p.username,
             archetype: match.phase === "setup" && p.seat !== you ? null : p.archetype,
+            skin: match.phase === "setup" && p.seat !== you ? null : p.skin,
             ready: p.ready,
             connected: p.disconnectedAt === null,
             reconnectBy: p.reconnectBy,
@@ -503,7 +508,7 @@ class MatchManager {
             turn: match.turn,
             phaseEndsAt: match.phaseEndsAt,
             roundEndsAt: match.roundEndsAt,
-            pens: match.pens.map(penView),
+            pens: pensView(match),
         };
     }
 
@@ -528,17 +533,19 @@ class MatchManager {
     }
 }
 
-function penView(p: Pen): PenView {
-    return {
+// Pens as clients see them; the skin comes from the pen's player.
+function pensView(match: BiroMatch): PenView[] {
+    return match.pens.map((p) => ({
         player: p.player,
         archetype: p.archetype,
+        skin: match.players[p.player - 1].skin,
         x: p.pos.x,
         y: p.pos.y,
         angle: p.angle,
         length: p.length,
         width: p.width,
         offTable: p.offTable,
-    };
+    }));
 }
 
 export const matchManager = new MatchManager();

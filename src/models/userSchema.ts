@@ -1,6 +1,7 @@
 import mongoose, { Schema, HydratedDocument } from "mongoose";
 import { NEW_PLAYER_RATING, PlayerRating, RANKED_MIN_GAMES } from "../game/rating";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
+import { SKIN_IDS, SkinId } from "../game/skins";
 
 export interface IUserStats {
     played: number;
@@ -23,6 +24,7 @@ export interface IUser {
     rating: IUserRating;    // online PvP only
     coins: number;          // earned from online matches, spent on biros (game/economy.ts)
     ownedBiros: ArchetypeId[]; // biros bought with coins (the free ones aren't listed)
+    ownedSkins: SkinId[];
     bonusDay: string | null;   // "YYYY-MM-DD" of the last first-win-of-the-day bonus
     appliedMatchIds: string[]; // last few match ids already counted in stats + rating (makes result writes retry-safe)
     createdAt: Date;
@@ -82,6 +84,7 @@ const userSchema = new Schema<IUser>(
         rating: { type: ratingSchema, default: () => ({}) },
         coins: { type: Number, default: 0, min: 0 },
         ownedBiros: { type: [{ type: String, enum: ARCHETYPE_IDS }], default: [] },
+        ownedSkins: { type: [{ type: String, enum: SKIN_IDS }], default: [] },
         bonusDay: { type: String, default: null },
         appliedMatchIds: { type: [String], select: false, default: undefined },
     },
@@ -110,13 +113,14 @@ userSchema.pre("validate", function () {
 });
 
 // Public shape sent to clients — never includes the password hash.
-export function toPublicUser(user: Pick<UserDocument, "_id" | "username" | "stats" | "createdAt" | "coins" | "ownedBiros">) {
+export function toPublicUser(user: Pick<UserDocument, "_id" | "username" | "stats" | "createdAt" | "coins" | "ownedBiros" | "ownedSkins">) {
     return {
         id: user._id.toString(),
         username: user.username,
         stats: user.stats,
         coins: user.coins ?? 0,
         ownedBiros: [...(user.ownedBiros ?? [])], // bought biros only; the free ones aren't listed
+        ownedSkins: [...(user.ownedSkins ?? [])],
         createdAt: user.createdAt,
     };
 }

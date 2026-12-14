@@ -1,4 +1,5 @@
 import { ArchetypeId } from "./archetypes";
+import { SkinId } from "./skins";
 import { Pen, Seat } from "./physics";
 import { MatchEndReason } from "../models/matchSchema";
 
@@ -15,6 +16,7 @@ export interface BiroPlayer {
     username: string;
     seat: Seat;
     archetype: ArchetypeId | null;
+    skin: SkinId | null;         // null = the biro's default look
     ready: boolean;              // setup submitted
     missedTurns: number;         // consecutive turn timeouts (AFK detection)
     disconnectedAt: number | null;

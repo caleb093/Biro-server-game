@@ -4,7 +4,8 @@ import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { isArchetypeId } from "../game/archetypes";
-import { userOwnsBiro } from "../services/shop";
+import { checkLoadout } from "../services/shop";
+import { isSkinId } from "../game/skins";
 
 // Biro matchmaking + gameplay events. Handlers only validate the payload shape
 // and identify the caller (always from the authenticated socket, never from the
@@ -35,8 +36,11 @@ export const registerBiroHandlers = (socket: GameSocket) => {
     on(socket, "biro_submit_setup", async (payload) => {
         if (!isObject(payload) || !isNonEmptyString(payload.matchId)) return fail("MATCH_ID_REQUIRED");
         if (!isArchetypeId(payload.archetype)) return fail("INVALID_ARCHETYPE");
-        if (!(await userOwnsBiro(userId, payload.archetype))) return fail("BIRO_LOCKED");
-        return toAck(matchManager.submitSetup(payload.matchId, userId, payload.archetype));
+        const skin = payload.skin ?? null;
+        if (skin !== null && !isSkinId(skin)) return fail("INVALID_SKIN");
+        const locked = await checkLoadout(userId, payload.archetype, skin);
+        if (locked) return fail(locked);
+        return toAck(matchManager.submitSetup(payload.matchId, userId, payload.archetype, skin));
     });
 
     on(socket, "biro_flick", (payload) => {

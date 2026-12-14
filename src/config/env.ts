@@ -10,6 +10,10 @@ function required(name: string, devFallback: string): string {
     return devFallback;
 }
 
+// A page served from a private network address (http://192.168.x.x:3000, 10.x.x.x,
+// 172.16–31.x.x): the dev client opened on a phone through this PC's local IP.
+const LAN_ORIGIN = /^http:\/\/(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(:\d+)?$/;
+
 export const env = {
     isProduction,
     port: Number(process.env.PORT) || 4000,
@@ -22,6 +26,10 @@ export const env = {
     // /api/ip. Render sets RENDER=true on every service, so it doesn't hinge on
     // NODE_ENV. Too high lets clients spoof their IP; too low lumps players together.
     trustProxy: Number(process.env.TRUST_PROXY ?? (process.env.RENDER ? 3 : isProduction ? 1 : 0)) || 0,
-    // Comma-separated list of allowed frontend origins (REST + socket.io CORS).
-    clientOrigins: (process.env.CLIENT_ORIGIN || "http://localhost:3000").split(",").map((o) => o.trim()),
+    // Comma-separated list of allowed frontend origins (REST + socket.io CORS). In
+    // development, also the client opened from a phone on the same Wi-Fi.
+    clientOrigins: [
+        ...(process.env.CLIENT_ORIGIN || "http://localhost:3000").split(",").map((o) => o.trim()),
+        ...(isProduction ? [] : [LAN_ORIGIN]),
+    ] as (string | RegExp)[],
 };

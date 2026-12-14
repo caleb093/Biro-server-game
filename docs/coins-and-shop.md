@@ -27,6 +27,21 @@
 
 A typical match pays about 20 coins (wins and losses averaged), plus up to 20 a day from the bonus. That is roughly 35–45 matches for a Bik and 70–85 for Racer or Multi.
 
+## Skins
+
+Every biro has its default look (free) plus 6 skins. They change the picture only, never the physics.
+
+| Tier (2 per biro) | Price |
+|---|---|
+| Regular | 400 coins |
+| Rare | 800 coins |
+| Legendary | real money, coming with card payments (shown as "Coming soon") |
+
+- You need the biro before you can buy its skins.
+- Same rules as biros: any skin can be tried vs Computer; online only owned ones (`SKIN_LOCKED`).
+- `POST /api/shop/skins/:id/buy`, the same single atomic update as biros.
+- The list lives in `src/game/skins.ts` (server) and `components/pen-fight/skins.ts` (frontend, with names and pictures). Keep them in sync.
+
 ## Locked online, free to try vs Computer
 
 - vs Computer: every biro can be picked; unowned ones are tagged "Trial".

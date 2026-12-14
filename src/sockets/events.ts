@@ -1,5 +1,6 @@
 import { Server, Socket } from "socket.io";
 import { ArchetypeId } from "../game/archetypes";
+import { SkinId } from "../game/skins";
 import { Seat, Vec2 } from "../game/physics";
 import { BiroPhase, RoundEndReason } from "../game/types";
 import { MatchEndReason } from "../models/matchSchema";
@@ -19,12 +20,12 @@ export interface ClientPayloads {
     biro_find_match: void;
     biro_cancel_search: void;
     biro_get_state: void;                                         // ack: { match: MatchView | null, searching: boolean }
-    biro_submit_setup: { matchId: string; archetype: ArchetypeId };
+    biro_submit_setup: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null }; // skin: must be owned, for that biro
     biro_flick: { matchId: string; contact: Vec2; drag: Vec2 };   // contact = world point on your pen, drag = pointer end − start
     biro_forfeit: { matchId: string };
 
     // Challenges
-    challenge_send: { username: string; archetype: ArchetypeId; message?: string }; // ack: { challenge }
+    challenge_send: { username: string; archetype: ArchetypeId; skin?: SkinId | null; message?: string }; // ack: { challenge }
     challenge_list: void;                                         // ack: { incoming: ChallengeView[], outgoing: ChallengeView[] }
     challenge_accept: { challengeId: string };                    // ack: { matchId } — or { matchId: null, waiting: true } when held
     challenge_decline: { challengeId: string };
@@ -42,6 +43,7 @@ export type ClientToServerEvents = {
 export interface PenView {
     player: Seat;
     archetype: ArchetypeId;
+    skin: SkinId | null;          // null = default look
     x: number;
     y: number;
     angle: number;
@@ -55,6 +57,7 @@ export interface PlayerView {
     userId: string;
     username: string;
     archetype: ArchetypeId | null; // opponent's pick stays hidden until setup ends
+    skin: SkinId | null;           // likewise
     ready: boolean;
     connected: boolean;
     reconnectBy: number | null;
@@ -80,6 +83,7 @@ export interface ChallengeView {
     from: { userId: string; username: string; online: boolean };
     to: { userId: string; username: string };
     archetype: ArchetypeId;
+    skin: SkinId | null;
     message: string;
     createdAt: string;
     expiresAt: string;

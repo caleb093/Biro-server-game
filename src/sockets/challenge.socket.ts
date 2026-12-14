@@ -8,7 +8,8 @@ import { isOnline } from "../managers/presence";
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
-import { userOwnsBiro } from "../services/shop";
+import { checkLoadout } from "../services/shop";
+import { isSkinId } from "../game/skins";
 
 // Direct challenges: "@Khadijat, best of 3 — loser buys puff-puff".
 // Stored in MongoDB so they wait for an offline player; accepting needs the
@@ -26,6 +27,7 @@ function toChallengeView(c: ChallengeLike): ChallengeView {
         from: { userId: fromId, username: c.fromUsername, online: isOnline(fromId) },
         to: { userId: c.to.toString(), username: c.toUsername },
         archetype: c.archetype,
+        skin: c.skin ?? null,
         message: c.message,
         createdAt: c.createdAt.toISOString(),
         expiresAt: c.expiresAt.toISOString(),
@@ -44,8 +46,11 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
     on(socket, "challenge_send", async (payload) => {
         if (!isObject(payload) || !isNonEmptyString(payload.username, 40)) return fail("USERNAME_REQUIRED");
         if (!isArchetypeId(payload.archetype)) return fail("INVALID_ARCHETYPE");
-        // The biro is locked in now, so it has to be one they own.
-        if (!(await userOwnsBiro(userId, payload.archetype))) return fail("BIRO_LOCKED");
+        const skin = payload.skin ?? null;
+        if (skin !== null && !isSkinId(skin)) return fail("INVALID_SKIN");
+        // The biro and skin are locked in now, so they have to be ones they own.
+        const locked = await checkLoadout(userId, payload.archetype, skin);
+        if (locked) return fail(locked);
 
         let message = "";
         if (payload.message !== undefined && payload.message !== null) {
@@ -75,6 +80,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
                 to: targetId,
                 toUsername: target.username,
                 archetype: payload.archetype,
+                skin,
                 message,
                 expiresAt: new Date(now.getTime() + CHALLENGE_TTL_MS),
             });
@@ -144,7 +150,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         if (early === "CHALLENGER_IN_MATCH") {
             // Hold: the challenge stays put and the match starts when theirs ends.
             matchmaker.leave(userId);
-            challengeHolds.create(challengeId, { userId: challengerId, username: challenge.fromUsername }, { userId, username }, challenge.archetype);
+            challengeHolds.create(challengeId, { userId: challengerId, username: challenge.fromUsername }, { userId, username }, challenge.archetype, challenge.skin ?? null);
             return ok({ matchId: null, waiting: true });
         }
         if (early) return fail(early);
@@ -166,7 +172,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         const match = matchManager.createMatch(
             { userId: challengerId, username: challenge.fromUsername },
             { userId, username },
-            { source: "challenge", presetArchetypes: { [challengerId]: challenge.archetype } }
+            { source: "challenge", presets: { [challengerId]: { archetype: challenge.archetype, skin: challenge.skin ?? null } } }
         );
         return ok({ matchId: match.id });
     });
