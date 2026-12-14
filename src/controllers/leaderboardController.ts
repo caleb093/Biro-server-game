@@ -26,5 +26,5 @@ export const getLeaderboard = async (req: Request, res: Response) => {
 // GET /api/leaderboard/me  (protected) — your rank, even if you're not on the requested page.
 export const getMyStanding = async (req: Request, res: Response) => {
     const user = req.user!;
-    res.json({ userId: user._id.toString(), username: user.username, ...(await getPlayerStanding(user.stats)) });
+    res.json({ userId: user._id.toString(), username: user.username, ...(await getPlayerStanding(user)) });
 };

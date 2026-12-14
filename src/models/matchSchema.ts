@@ -6,11 +6,21 @@ import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
 
 export type MatchEndReason = "normal" | "forfeit" | "disconnect" | "afk" | "abandoned";
 
+// A player's rating as the match ended, before it counted. Saved with the match so
+// a retried result write rates both players against the same opponent numbers.
+export interface IRatingBefore {
+    value: number;
+    rd: number;
+    vol: number;
+    ratedAt: Date | null;
+}
+
 export interface IMatchPlayer {
     user: Types.ObjectId;
     username: string;
     seat: 1 | 2;
     archetype: ArchetypeId | null;
+    ratingBefore?: IRatingBefore; // absent on abandoned (unrated) matches and on matches from before ratings
 }
 
 export interface IMatch {
@@ -25,12 +35,23 @@ export interface IMatch {
     endedAt: Date;
 }
 
+const ratingBeforeSchema = new Schema<IRatingBefore>(
+    {
+        value: { type: Number, required: true },
+        rd: { type: Number, required: true },
+        vol: { type: Number, required: true },
+        ratedAt: { type: Date, default: null },
+    },
+    { _id: false }
+);
+
 const matchPlayerSchema = new Schema<IMatchPlayer>(
     {
         user: { type: Schema.Types.ObjectId, ref: "User", required: true },
         username: { type: String, required: true },
         seat: { type: Number, enum: [1, 2], required: true },
         archetype: { type: String, enum: [...ARCHETYPE_IDS, null], default: null },
+        ratingBefore: { type: ratingBeforeSchema, default: undefined },
     },
     { _id: false }
 );

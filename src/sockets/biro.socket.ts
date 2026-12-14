@@ -12,10 +12,10 @@ import { isArchetypeId } from "../game/archetypes";
 export const registerBiroHandlers = (socket: GameSocket) => {
     const { id: userId, username } = socket.data.user;
 
-    on(socket, "biro_find_match", () => {
+    on(socket, "biro_find_match", async () => {
         // Waiting on (or for) a held challenge — that match starts on its own.
         if (challengeHolds.isReserved(userId)) return fail("WAITING_FOR_CHALLENGE");
-        const r = matchmaker.join({ userId, username });
+        const r = await matchmaker.join({ userId, username });
         if (!r.ok) return fail(r.error);
         // When paired, biro_match_found is emitted to both players.
         return ok({ searching: r.searching, matchId: r.matchId ?? null });

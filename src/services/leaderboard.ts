@@ -1,19 +1,25 @@
-import User, { IUserStats, LEADERBOARD_SORT } from "../models/userSchema";
+import User, { IUser, IUserStats, LEADERBOARD_SORT, RANKED, ratingOf } from "../models/userSchema";
+import { RANKED_MIN_GAMES } from "../game/rating";
 
-// Leaderboard ranked by wins.
+// Leaderboard ranked by Glicko-2 rating (game/rating.ts).
 //
-// Speed: wins are counters on the user document (updated when a match result
-// is recorded), and the board is read through a partial index, so a page is
-// an index walk, not an aggregation over match history. The hot top pages are
+// Only players past their first RANKED_MIN_GAMES rated matches are on it: a
+// rating that new is still a rough guess (one lucky win puts a new player at
+// ~1660), so it would crowd out players whose ratings are established.
+//
+// Speed: ratings live on the user document (updated when a match result is
+// recorded), and the board is read through a partial index, so a page is an
+// index walk, not an aggregation over match history. The hot top pages are
 // additionally served from a small in-memory cache.
 //
-// Ranking is "competition" style: players with equal wins share a rank
-// (1, 2, 2, 4). Within a tie, fewer losses are listed first.
+// Ranking is "competition" style: players with exactly equal ratings share a
+// rank (1, 2, 2, 4) — rare, since ratings aren't whole numbers.
 
 export interface LeaderboardEntry {
     rank: number;
     userId: string;
     username: string;
+    rating: number;       // rounded
     wins: number;
     losses: number;
     draws: number;
@@ -22,33 +28,38 @@ export interface LeaderboardEntry {
 
 export interface LeaderboardPage {
     entries: LeaderboardEntry[];
-    total: number;        // players on the board (≥ 1 win)
+    total: number;        // players on the board (≥ RANKED_MIN_GAMES rated matches)
     limit: number;
     offset: number;
     generatedAt: string;  // when this page was read from the database
 }
 
-const ON_BOARD = { "stats.wins": { $gt: 0 } };
+const ON_BOARD = RANKED;
 
-// Number of players strictly ahead on wins. Uses the leaderboard index
-// (wins > n with n ≥ 0 implies the index's wins > 0 filter).
-const countAhead = (wins: number) => User.countDocuments({ "stats.wins": { $gt: Math.max(0, wins) } });
+// Number of ranked players with a strictly higher rating. Uses the leaderboard index.
+const countAhead = (rating: number) => User.countDocuments({ ...ON_BOARD, "rating.value": { $gt: rating } });
 
 async function fetchPage(limit: number, offset: number): Promise<LeaderboardPage> {
     const [users, total] = await Promise.all([
-        User.find(ON_BOARD).sort(LEADERBOARD_SORT).skip(offset).limit(limit).select("username stats").lean(),
+        User.find(ON_BOARD).sort(LEADERBOARD_SORT).skip(offset).limit(limit).select("username stats rating").lean(),
         User.countDocuments(ON_BOARD),
     ]);
 
     const entries: LeaderboardEntry[] = [];
     if (users.length > 0) {
         // The first row may tie with rows on the previous page, so its rank
-        // comes from a count; after that, a change in wins means everyone
+        // comes from a count; after that, a change in rating means everyone
         // listed before is strictly ahead → rank = position.
-        let rank = offset === 0 ? 1 : 1 + (await countAhead(users[0].stats.wins));
+        let rank = offset === 0 ? 1 : 1 + (await countAhead(users[0].rating.value));
         users.forEach((u, i) => {
-            if (i > 0 && u.stats.wins !== users[i - 1].stats.wins) rank = offset + i + 1;
-            entries.push({ rank, userId: u._id.toString(), username: u.username, ...pickStats(u.stats) });
+            if (i > 0 && u.rating.value !== users[i - 1].rating.value) rank = offset + i + 1;
+            entries.push({
+                rank,
+                userId: u._id.toString(),
+                username: u.username,
+                rating: Math.round(u.rating.value),
+                ...pickStats(u.stats),
+            });
         });
     }
 
@@ -115,10 +126,27 @@ export function getLeaderboardPage(limit: number, offset: number): Promise<Leade
 
 // ── A single player's position ──────────────────────────────────────────────
 
-export async function getPlayerStanding(stats: IUserStats): Promise<{ rank: number | null; total: number } & ReturnType<typeof pickStats>> {
+export interface PlayerStanding extends ReturnType<typeof pickStats> {
+    rank: number | null;  // null = still provisional (not on the board yet)
+    total: number;
+    rating: number;       // rounded; provisional while gamesToRank > 0
+    ratedGames: number;
+    gamesToRank: number;  // rated matches still needed to reach the board (0 = ranked)
+}
+
+export async function getPlayerStanding(user: Pick<IUser, "stats"> & { rating?: IUser["rating"] }): Promise<PlayerStanding> {
+    const rating = ratingOf(user);
+    const ranked = rating.games >= RANKED_MIN_GAMES;
     const [total, ahead] = await Promise.all([
         User.countDocuments(ON_BOARD),
-        stats.wins > 0 ? countAhead(stats.wins) : Promise.resolve(null),
+        ranked ? countAhead(rating.value) : Promise.resolve(null),
     ]);
-    return { rank: ahead === null ? null : ahead + 1, total, ...pickStats(stats) };
+    return {
+        rank: ahead === null ? null : ahead + 1,
+        total,
+        rating: Math.round(rating.value),
+        ratedGames: rating.games,
+        gamesToRank: Math.max(0, RANKED_MIN_GAMES - rating.games),
+        ...pickStats(user.stats),
+    };
 }

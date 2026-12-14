@@ -121,6 +121,14 @@ export interface ServerToClientEvents {
         reason: MatchEndReason;
         scores: { p1: number; p2: number };
     }) => void;
+    // To each player, once the result is saved (shortly after biro_match_completed).
+    // Not sent for abandoned matches, which aren't rated.
+    biro_rating_updated: (data: {
+        matchId: string;
+        before: number;                // rating before the match, rounded
+        after: number;
+        gamesToRank: number;           // rated matches still needed to reach the leaderboard (0 = ranked)
+    }) => void;
     biro_player_disconnected: (data: { matchId: string; seat: Seat; reconnectBy: number }) => void;
     biro_player_reconnected: (data: { matchId: string; seat: Seat }) => void;
     biro_resume: (data: { match: MatchView }) => void;

@@ -402,7 +402,13 @@ class MatchManager {
             endReason: reason,
             startedAt: new Date(match.createdAt),
             endedAt: new Date(),
-        }).catch((err) => console.error(`[match] gave up saving the result for ${match.id}:`, err));
+        })
+            .then((changes) => {
+                for (const { userId, ...change } of changes) {
+                    this.server.to(userRoom(userId)).emit("biro_rating_updated", { matchId: match.id, ...change });
+                }
+            })
+            .catch((err) => console.error(`[match] gave up saving the result for ${match.id}:`, err));
 
         for (const listener of this.completedListeners) {
             try {

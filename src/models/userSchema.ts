@@ -1,4 +1,5 @@
 import mongoose, { Schema, HydratedDocument } from "mongoose";
+import { NEW_PLAYER_RATING, PlayerRating, RANKED_MIN_GAMES } from "../game/rating";
 
 export interface IUserStats {
     played: number;
@@ -7,13 +8,19 @@ export interface IUserStats {
     draws: number;
 }
 
+// Glicko-2 rating from online matches (see game/rating.ts). Accounts made before
+// ratings existed have no `rating` until their first rated match (or the backfill
+// script) — read it with ratingOf().
+export type IUserRating = PlayerRating;
+
 export interface IUser {
     username: string;       // display casing, as the player typed it
     usernameLower: string;  // unique key — usernames are case-insensitive
     passwordHash: string;   // scrypt hash, never selected by default
     email?: string;         // optional, for password resets — private, never sent to clients
     stats: IUserStats;      // online PvP results only
-    appliedMatchIds: string[]; // last few match ids already counted in stats (makes result writes retry-safe)
+    rating: IUserRating;    // online PvP only
+    appliedMatchIds: string[]; // last few match ids already counted in stats + rating (makes result writes retry-safe)
     createdAt: Date;
     updatedAt: Date;
 }
@@ -36,6 +43,31 @@ const statsSchema = new Schema<IUserStats>(
     { _id: false }
 );
 
+const ratingSchema = new Schema<IUserRating>(
+    {
+        value: { type: Number, default: NEW_PLAYER_RATING.value },
+        rd: { type: Number, default: NEW_PLAYER_RATING.rd },
+        vol: { type: Number, default: NEW_PLAYER_RATING.vol },
+        games: { type: Number, default: 0 },
+        ratedAt: { type: Date, default: null },
+    },
+    { _id: false }
+);
+
+// A player's rating, or the starting one for an account that has never been rated.
+// Reads field by field so it works on a lean object and on a Mongoose subdocument
+// alike (spreading a subdocument would copy its internals, not the fields).
+export function ratingOf(user: { rating?: Partial<IUserRating> | null }): IUserRating {
+    const r = user.rating;
+    return {
+        value: r?.value ?? NEW_PLAYER_RATING.value,
+        rd: r?.rd ?? NEW_PLAYER_RATING.rd,
+        vol: r?.vol ?? NEW_PLAYER_RATING.vol,
+        games: r?.games ?? NEW_PLAYER_RATING.games,
+        ratedAt: r?.ratedAt ?? NEW_PLAYER_RATING.ratedAt,
+    };
+}
+
 const userSchema = new Schema<IUser>(
     {
         username: { type: String, required: true, trim: true, match: USERNAME_REGEX },
@@ -43,20 +75,20 @@ const userSchema = new Schema<IUser>(
         passwordHash: { type: String, required: true, select: false },
         email: { type: String, trim: true, lowercase: true, maxlength: 254, select: false },
         stats: { type: statsSchema, default: () => ({}) },
+        rating: { type: ratingSchema, default: () => ({}) },
         appliedMatchIds: { type: [String], select: false, default: undefined },
     },
     { timestamps: true }
 );
 
-// Leaderboard: rank by wins (ties broken by fewer losses, then a stable _id).
-// Partial — only players with at least one win are on the board, so the index
-// stays small however many accounts exist. Queries must include
-// `stats.wins > 0` (or a stricter bound) to use it.
-export const LEADERBOARD_SORT = { "stats.wins": -1, "stats.losses": 1, _id: 1 } as const;
-userSchema.index(LEADERBOARD_SORT, {
-    name: "leaderboard",
-    partialFilterExpression: { "stats.wins": { $gt: 0 } },
-});
+// Leaderboard: rank by rating (ties broken by a stable _id). Partial — only
+// players past their provisional matches are on the board, so the index stays
+// small however many accounts exist. Queries must include RANKED (or a stricter
+// bound) to use it. (Replaces the old wins index, named "leaderboard"; the
+// backfill script drops that one.)
+export const RANKED = { "rating.games": { $gte: RANKED_MIN_GAMES } };
+export const LEADERBOARD_SORT = { "rating.value": -1, _id: 1 } as const;
+userSchema.index(LEADERBOARD_SORT, { name: "leaderboard_rating", partialFilterExpression: RANKED });
 
 // One account per email, so a password reset always finds exactly one account.
 // Partial — accounts without an email don't take part, however many there are.

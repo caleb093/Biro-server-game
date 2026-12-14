@@ -248,6 +248,12 @@ export interface ServerToClientEvents {
         reason: MatchEndReason;
         scores: { p1: number; p2: number };
     }) => void;
+    biro_rating_updated: (data: {     // to each player, once the result is saved; not for abandoned matches
+        matchId: string;
+        before: number;                // rating before the match, rounded
+        after: number;
+        gamesToRank: number;           // rated matches still needed to reach the leaderboard (0 = ranked)
+    }) => void;
     biro_player_disconnected: (data: { matchId: string; seat: Seat; reconnectBy: number }) => void;
     biro_player_reconnected: (data: { matchId: string; seat: Seat }) => void;
     biro_resume: (data: { match: MatchView }) => void;
@@ -275,7 +281,8 @@ Register the match listeners (`biro_match_found`, `biro_resume`, `biro_match_com
 
 1. `socket.emit("biro_find_match", null, ack)`.
    - `{ searching: true }` → show a "Finding an opponent…" screen with a Cancel button.
-   - If an opponent was already waiting you're paired immediately. **`biro_match_found` arrives before the ack** in that case, so drive the UI from the event, not the ack.
+   - Players are paired by rating: at first only within ±200, widening to ±400 after 5 s and anyone after 10 s. So a search can take up to about 10 s even when someone else is searching; show the elapsed time.
+   - If a suitable opponent was already waiting you're paired immediately. **`biro_match_found` arrives before the ack** in that case, so drive the UI from the event, not the ack.
    - `ALREADY_IN_MATCH` → call `biro_get_state` and route into that match.
 2. Cancel → `biro_cancel_search`. The server also removes you from the queue if you go offline.
 3. On `biro_match_found` → store `match.id`, go to setup.
@@ -378,6 +385,7 @@ function advancePlayback(now: number) {
 | `biro_round_result` | Update `scores`, `phase = "round-over"`, show the round overlay: `reason "knockout"` → "Round Won" for `winnerSeat`; `"double_knockout"` → "Double Knockout · Draw"; `"time"` → "Time up · Draw". It arrives after the playback finishes. |
 | `biro_round_start` | Clear playback; rebuild pens from `match.pens`; set `round`, `turn`, `scores`, `phase = "aim"`, `phaseEndsAt`, `roundEndsAt`; hide the round overlay. |
 | `biro_match_completed` | `phase = "match-over"`; show the winner overlay. Copy by `reason`: `normal`; `forfeit` ("<loser> left the match"); `disconnect` ("<loser> disconnected"); `afk` ("<loser> was idle for 3 turns"); `abandoned` (no winner). Can arrive at any time, even mid-playback or during setup. |
+| `biro_rating_updated` | Shortly after `biro_match_completed` (once the result is saved): add "Rating 1523 (+23)" to the winner overlay. While `gamesToRank > 0` the rating is provisional: show it with a "?" and "N more matches to get on the leaderboard". Not sent for `abandoned`. |
 
 `biro_round_result` with `nextRoundAt: null` means `biro_match_completed` comes right after.
 
@@ -469,7 +477,7 @@ const toChallenge = (c: ChallengeView): Challenge & { online: boolean } => ({
 
 ## 10. Leaderboard (REST — wire up the 🏆 Leaderboard button)
 
-Ranked by **wins** (online PvP only). Players with equal wins **share a rank** (1, 2, 2, 4), and within a tie fewer losses are listed first. Only players with at least one win appear.
+Ranked by **Glicko-2 rating** (online PvP only; the maths is in `src/game/rating.ts`). Everyone starts at 1500. Only players with at least **5 rated matches** appear: before that a rating is provisional. Players with exactly equal ratings share a rank (rare). Every online match is rated except `abandoned` ones (forfeits, disconnects and AFK count as a loss for the player who left).
 
 | Endpoint | Auth | Response |
 |---|---|---|
@@ -481,6 +489,7 @@ interface LeaderboardEntry {
     rank: number;
     userId: string;
     username: string;
+    rating: number;       // rounded
     wins: number;
     losses: number;
     draws: number;
@@ -496,8 +505,11 @@ interface LeaderboardPage {
 interface MyStanding {
     userId: string;
     username: string;
-    rank: number | null;  // null = no wins yet (not on the board)
+    rank: number | null;  // null = still provisional (not on the board yet)
     total: number;
+    rating: number;       // rounded; provisional while gamesToRank > 0
+    ratedGames: number;
+    gamesToRank: number;  // rated matches still needed to reach the board (0 = ranked)
     wins: number;
     losses: number;
     draws: number;
@@ -506,7 +518,7 @@ interface MyStanding {
 ```
 
 - `limit` must be 1–100 (default 50) and `offset` 0–10000 (default 0); anything else → `400`.
-- Paginate with `offset += limit` while `offset < total`. Highlight the row whose `userId` is the logged-in user. If they're not on the current page, show the `/me` standing pinned at the bottom ("You · #37 · 12 wins"), or "Win a match to get ranked" when `rank` is `null`.
+- Paginate with `offset += limit` while `offset < total`. Highlight the row whose `userId` is the logged-in user. If they're not on the current page, show the `/me` standing pinned at the bottom ("You · #37 · 1612"), or "You · 1540? · Play 3 more online matches to get ranked" when `rank` is `null`.
 - Win rate, if you want it, is `wins / played`, computed on the client.
 - The data is cached briefly on the server: a finished match shows up within about 2 seconds, otherwise pages refresh every 30 seconds. Refetch when the modal opens; there is no socket push for the leaderboard.
 
