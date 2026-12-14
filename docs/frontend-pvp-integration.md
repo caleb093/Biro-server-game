@@ -33,7 +33,7 @@ The world coordinates are shared. Do not change these on the frontend without ch
 | Rule | Value |
 |---|---|
 | Match | first to **2** round wins, at most **3** rounds (drawn rounds count toward the 3) |
-| Setup (pick a biro) | **30 s**; anyone who hasn't picked gets `"bic"` automatically and the match starts |
+| Setup (pick a biro) | **30 s**; anyone who hasn't picked gets `"lucky"` automatically and the match starts. Only biros you own can be picked (§11) |
 | Turn | **30 s** to flick; on expiry the turn passes to the opponent |
 | AFK | **3** consecutive missed turns = forfeit |
 | Round clock | **4 min**; on expiry the round is a draw |
@@ -69,6 +69,8 @@ type PublicUser = {
     id: string;
     username: string;
     stats: { played: number; wins: number; losses: number; draws: number };
+    coins: number;
+    ownedBiros: ArchetypeId[];   // bought biros only; lucky and leo are free for everyone (§11)
     createdAt: string;
 };
 ```
@@ -248,11 +250,18 @@ export interface ServerToClientEvents {
         reason: MatchEndReason;
         scores: { p1: number; p2: number };
     }) => void;
-    biro_rating_updated: (data: {     // to each player, once the result is saved; not for abandoned matches
+    biro_match_rewards: (data: {      // to each player, once the result is saved; not for abandoned matches
         matchId: string;
-        before: number;                // rating before the match, rounded
-        after: number;
-        gamesToRank: number;           // rated matches still needed to reach the leaderboard (0 = ranked)
+        rating: {
+            before: number;            // rating before the match, rounded
+            after: number;
+            gamesToRank: number;       // rated matches still needed to reach the leaderboard (0 = ranked)
+        };
+        coins: {
+            earned: number;            // total for this match, bonus included (can be 0)
+            bonus: number;             // the first-win-of-the-day part of `earned`
+            balance: number;           // coins after this match
+        };
     }) => void;
     biro_player_disconnected: (data: { matchId: string; seat: Seat; reconnectBy: number }) => void;
     biro_player_reconnected: (data: { matchId: string; seat: Seat }) => void;
@@ -292,9 +301,10 @@ Register the match listeners (`biro_match_found`, `biro_resume`, `biro_match_com
 - Show **one** `PlayerSetup` for the local player only (`player = match.you`, so the ink colour matches their seat). The local `pvp` flow's "P1 then P2" doesn't apply.
 - Show the countdown from `match.phaseEndsAt` and the opponent's username/ready state (`players[...]`). The opponent's `archetype` is `null` until the round starts.
 - Confirm → `biro_submit_setup { matchId, archetype }` (no loadout). Then show "Waiting for <opponent>…".
-  - Errors: `INVALID_ARCHETYPE`, `NOT_IN_SETUP` (setup already over), `ALREADY_READY`, `MATCH_NOT_FOUND`, `NOT_IN_MATCH`.
+  - Errors: `INVALID_ARCHETYPE`, `BIRO_LOCKED` (not bought), `NOT_IN_SETUP` (setup already over), `ALREADY_READY`, `MATCH_NOT_FOUND`, `NOT_IN_MATCH`.
+- Show paid biros the user doesn't own as locked, with a Buy button (§11).
 - `biro_player_ready { seat }` → mark that player ready.
-- `biro_round_start` → go to the game screen. **It can arrive while the user is still picking** (setup timer expired, server assigned `"bic"`). Leave the setup screen in that case.
+- `biro_round_start` → go to the game screen. **It can arrive while the user is still picking** (setup timer expired, server assigned `"lucky"`). Leave the setup screen in that case.
 - For a match from an accepted challenge, the challenger is already `ready: true` with their biro set.
 
 ### 6.3 Game screen (`game.tsx` in online mode)
@@ -385,7 +395,7 @@ function advancePlayback(now: number) {
 | `biro_round_result` | Update `scores`, `phase = "round-over"`, show the round overlay: `reason "knockout"` → "Round Won" for `winnerSeat`; `"double_knockout"` → "Double Knockout · Draw"; `"time"` → "Time up · Draw". It arrives after the playback finishes. |
 | `biro_round_start` | Clear playback; rebuild pens from `match.pens`; set `round`, `turn`, `scores`, `phase = "aim"`, `phaseEndsAt`, `roundEndsAt`; hide the round overlay. |
 | `biro_match_completed` | `phase = "match-over"`; show the winner overlay. Copy by `reason`: `normal`; `forfeit` ("<loser> left the match"); `disconnect` ("<loser> disconnected"); `afk` ("<loser> was idle for 3 turns"); `abandoned` (no winner). Can arrive at any time, even mid-playback or during setup. |
-| `biro_rating_updated` | Shortly after `biro_match_completed` (once the result is saved): add "Rating 1523 (+23)" to the winner overlay. While `gamesToRank > 0` the rating is provisional: show it with a "?" and "N more matches to get on the leaderboard". Not sent for `abandoned`. |
+| `biro_match_rewards` | Shortly after `biro_match_completed` (once the result is saved): add "Rating 1523 (+23)" and "🪙 +50 coins" to the winner overlay, and set the stored user's `coins` to `coins.balance`. While `gamesToRank > 0` the rating is provisional: show it with a "?" and "N more matches to get on the leaderboard". Not sent for `abandoned`. |
 
 `biro_round_result` with `nextRoundAt: null` means `biro_match_completed` comes right after.
 
@@ -419,9 +429,9 @@ Challenges are stored on the server (they survive being offline) and expire afte
 socket.emit("challenge_send", { username, archetype, message }, (res) => { /* res.challenge */ });
 ```
 
-- The challenger picks their biro **now**. When accepted, they skip setup.
+- The challenger picks their biro **now**, so it must be one they own. When accepted, they skip setup.
 - `message` is optional, up to 140 characters (trimmed).
-- Errors: `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING` (one pending challenge per pair), `TOO_MANY_CHALLENGES` (max 10 outgoing), `MESSAGE_TOO_LONG`, `INVALID_ARCHETYPE`.
+- Errors: `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING` (one pending challenge per pair), `TOO_MANY_CHALLENGES` (max 10 outgoing), `MESSAGE_TOO_LONG`, `INVALID_ARCHETYPE`, `BIRO_LOCKED`.
 
 **Listing.** Replace `DUMMY_CHALLENGES` with `challenge_list`. Fetch when the modal opens, and keep the list in sync with the live events below. Map to the existing `Challenge` shape:
 
@@ -469,10 +479,11 @@ const toChallenge = (c: ChallengeView): Challenge & { online: boolean } => ({
 | `GRAB_OFF_PEN` | grab point wasn't on your own pen |
 | `FLICK_TOO_SMALL` | drag < 6 world units |
 | `NO_BOARD` | no pens yet |
+| `BIRO_LOCKED` | picked (or challenged with) a paid biro you haven't bought |
 | `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING`, `TOO_MANY_CHALLENGES`, `MESSAGE_TOO_LONG` | challenge send |
 | `CHALLENGE_NOT_FOUND`, `CHALLENGER_OFFLINE`, `CHALLENGER_BUSY`, `ALREADY_WAITING`, `CHALLENGE_STARTING` | challenge accept/decline/cancel |
 | `WAITING_FOR_CHALLENGE` | `biro_find_match` while waiting on a held challenge |
-| `RATE_LIMITED` | more than 30 calls of one event in 5 s |
+| `RATE_LIMITED` | more than 30 calls of one event in 5 s. Keep going (60 of one event, or 120 in total, in 5 s) and the server disconnects all your sockets and refuses reconnects for 60 s (`connect_error` with message `RATE_LIMITED`) |
 | `INTERNAL_ERROR` | server bug: show a generic error |
 
 ## 10. Leaderboard (REST — wire up the 🏆 Leaderboard button)
@@ -522,13 +533,26 @@ interface MyStanding {
 - Win rate, if you want it, is `wins / played`, computed on the client.
 - The data is cached briefly on the server: a finished match shows up within about 2 seconds, otherwise pages refresh every 30 seconds. Refetch when the modal opens; there is no socket push for the leaderboard.
 
-## 11. Not available yet (don't build UI that depends on these)
+## 11. Coins and biro shop
+
+Rules and prices are in `docs/coins-and-shop.md`. In short: coins come from online matches only, Lucky and Leo Smart are free, the rest are bought. vs Computer runs in the browser, so let players try **every** biro there; online, the server only accepts biros they own (`BIRO_LOCKED`).
+
+| Endpoint | Auth | Response |
+|---|---|---|
+| `GET /api/shop` | `Bearer` token | `{ coins, biros: [{ id, price, owned }] }` |
+| `POST /api/shop/biros/:id/buy` | `Bearer` token | `200 { coins, ownedBiros }` |
+
+- Buy errors (`{ message, code }`): `400 NOT_ENOUGH_COINS` (message says how many more), `409 ALREADY_OWNED` (also for free biros), `404 UNKNOWN_BIRO`, `401` logged out.
+- After a buy, patch the stored user with the returned `coins` and `ownedBiros`.
+- Prices are also in the frontend's `archetypes.ts` (`price`) for display; the server's `src/game/economy.ts` is what's charged. Keep them in sync.
+
+## 12. Not available yet (don't build UI that depends on these)
 
 - Power-ups in online matches.
 - Rematch with the same opponent ("Play Again" just re-queues).
 - Spectating, or seeing the opponent's aim line before they flick.
 
-## 12. Done checklist
+## 13. Done checklist
 
 - [ ] Register/login screens; token persisted; socket connects with the token; logout disconnects it.
 - [ ] Clock offset via `ping_check`; every countdown uses `serverNow()`.
@@ -540,4 +564,5 @@ interface MyStanding {
 - [ ] Reload mid-match restores the game via `biro_resume` / `biro_get_state`.
 - [ ] Challenges: send UI, live list from `challenge_list`, accept/reject/cancel, live events + badge.
 - [ ] Leaderboard modal: paginated `GET /api/leaderboard`, own row highlighted, `/me` standing pinned.
+- [ ] Coins: balance shown; `biro_match_rewards` on the match-over card; paid biros locked online (trial vs Computer) with a Buy button.
 - [ ] `ai` and local `pvp` modes still work unchanged.

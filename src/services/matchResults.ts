@@ -2,14 +2,17 @@ import { Match, IMatch, IRatingBefore } from "../models/matchSchema";
 import User, { IUserRating, ratingOf } from "../models/userSchema";
 import { ArchetypeId } from "../game/archetypes";
 import { RANKED_MIN_GAMES, rateMatch } from "../game/rating";
+import { bonusDay, coinsForMatch } from "../game/economy";
 import { invalidateLeaderboard } from "./leaderboard";
 
-// Writes a finished match: the history record + both players' stats and ratings
-// (which the leaderboard reads). Retried with backoff so a short database blip
-// doesn't lose a result, and idempotent so a retry never double-counts:
+// Writes a finished match: the history record + both players' stats, ratings
+// and coins (the leaderboard reads stats + ratings). Retried with backoff so a
+// short database blip doesn't lose a result, and idempotent so a retry never
+// double-counts:
 //   • the Match record has a unique matchId → a repeat insert is a no-op;
-//   • each user's stats + rating only change if this matchId isn't already in
-//     their appliedMatchIds (kept to the last 20), in the same atomic update.
+//   • each user's stats + rating + coins only change if this matchId isn't
+//     already in their appliedMatchIds (kept to the last 20), in the same
+//     atomic update.
 //
 // Ratings: each player is rated against the opponent's rating as the match ended.
 // That snapshot is saved in the Match record on the first attempt, and a retry
@@ -26,23 +29,31 @@ export interface MatchResult {
     winnerUserId: string | null; // null = draw
     scores: { p1: number; p2: number };
     rounds: number;
+    flicks: number;               // 0 = it ended before anyone flicked
     endReason: IMatch["endReason"];
     startedAt: Date;
     endedAt: Date;
 }
 
-// What a player's rating did, for the match-over screen.
-export interface RatingChange {
+// What a player got from the match, for the match-over screen.
+export interface MatchRewards {
     userId: string;
-    before: number;       // rounded, as shown
-    after: number;
-    gamesToRank: number;  // rated matches still needed to reach the leaderboard (0 = ranked)
+    rating: {
+        before: number;       // rounded, as shown
+        after: number;
+        gamesToRank: number;  // rated matches still needed to reach the leaderboard (0 = ranked)
+    };
+    coins: {
+        earned: number;       // bonus included
+        bonus: number;        // first win of the day
+        balance: number;      // after this match
+    };
 }
 
 const RETRY_DELAYS_MS = [1_000, 5_000, 15_000];
 const APPLIED_IDS_KEPT = 20;
 
-export async function recordMatchResult(result: MatchResult): Promise<RatingChange[]> {
+export async function recordMatchResult(result: MatchResult): Promise<MatchRewards[]> {
     for (let attempt = 0; ; attempt++) {
         try {
             return await writeResult(result);
@@ -56,13 +67,13 @@ export async function recordMatchResult(result: MatchResult): Promise<RatingChan
 
 const snapshotOf = (r: IUserRating): IRatingBefore => ({ value: r.value, rd: r.rd, vol: r.vol, ratedAt: r.ratedAt });
 
-async function writeResult(r: MatchResult): Promise<RatingChange[]> {
+async function writeResult(r: MatchResult): Promise<MatchRewards[]> {
     const rated = r.endReason !== "abandoned";
 
     // Both players' current ratings (and whether an earlier attempt already counted this match).
     const users = rated
         ? await User.find({ _id: { $in: r.players.map((p) => p.userId) } })
-              .select({ rating: 1, appliedMatchIds: 1 })
+              .select({ rating: 1, appliedMatchIds: 1, bonusDay: 1 })
               .lean()
         : [];
     const current = new Map(users.map((u) => [u._id.toString(), u]));
@@ -100,7 +111,8 @@ async function writeResult(r: MatchResult): Promise<RatingChange[]> {
     // Nobody played it out — keep the record, but leave stats and ratings alone.
     if (!rated) return [];
 
-    const changes: RatingChange[] = [];
+    const today = bonusDay(r.endedAt);
+    const rewards: MatchRewards[] = [];
     for (const p of r.players) {
         const user = current.get(p.userId);
         if (!user || user.appliedMatchIds?.includes(r.matchId)) continue; // account gone, or already counted
@@ -110,30 +122,41 @@ async function writeResult(r: MatchResult): Promise<RatingChange[]> {
         const outcome = score === 0.5 ? "draws" : score === 1 ? "wins" : "losses";
         const before = ratingOf(user);
         const after = rateMatch(before, opponentRating.get(opponent.userId)!, score, r.endedAt);
+        const coins = coinsForMatch({
+            score,
+            endReason: r.endReason,
+            anyFlicks: r.flicks > 0,
+            bonusClaimedToday: user.bonusDay === today,
+        });
 
-        const res = await User.updateOne(
+        const updated = await User.findOneAndUpdate(
             {
                 _id: p.userId,
                 appliedMatchIds: { $ne: r.matchId },
-                // Only if the rating is still the one we just read.
+                // Only if the rating is still the one we just read (games count as a version,
+                // which also guards bonusDay: it only changes alongside a rated match).
                 ...(user.rating ? { "rating.games": before.games } : { rating: { $exists: false } }),
             },
             {
-                $inc: { "stats.played": 1, [`stats.${outcome}`]: 1 },
-                $set: { rating: after },
+                $inc: { "stats.played": 1, [`stats.${outcome}`]: 1, coins: coins.earned },
+                $set: { rating: after, ...(coins.bonus > 0 ? { bonusDay: today } : {}) },
                 $push: { appliedMatchIds: { $each: [r.matchId], $slice: -APPLIED_IDS_KEPT } },
-            }
-        );
-        if (res.matchedCount === 0) throw new Error(`${p.username}'s rating changed while saving`); // retry re-reads it
+            },
+            { returnDocument: "after", projection: { coins: 1 } }
+        ).lean();
+        if (!updated) throw new Error(`${p.username}'s rating changed while saving`); // retry re-reads it
 
-        changes.push({
+        rewards.push({
             userId: p.userId,
-            before: Math.round(before.value),
-            after: Math.round(after.value),
-            gamesToRank: Math.max(0, RANKED_MIN_GAMES - after.games),
+            rating: {
+                before: Math.round(before.value),
+                after: Math.round(after.value),
+                gamesToRank: Math.max(0, RANKED_MIN_GAMES - after.games),
+            },
+            coins: { ...coins, balance: updated.coins },
         });
     }
 
     invalidateLeaderboard();
-    return changes;
+    return rewards;
 }

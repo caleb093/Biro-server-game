@@ -20,7 +20,8 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypePhysics> = {
     multi: { length: 112, width: 14, mass: 1.9 },
 };
 
-export const DEFAULT_ARCHETYPE: ArchetypeId = "bic";
+// Given to a player who doesn't pick in time. Must be a free biro (game/economy.ts).
+export const DEFAULT_ARCHETYPE: ArchetypeId = "lucky";
 
 export const isArchetypeId = (v: unknown): v is ArchetypeId =>
     typeof v === "string" && (ARCHETYPE_IDS as readonly string[]).includes(v);

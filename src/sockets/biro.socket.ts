@@ -4,6 +4,7 @@ import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { isArchetypeId } from "../game/archetypes";
+import { userOwnsBiro } from "../services/shop";
 
 // Biro matchmaking + gameplay events. Handlers only validate the payload shape
 // and identify the caller (always from the authenticated socket, never from the
@@ -31,9 +32,10 @@ export const registerBiroHandlers = (socket: GameSocket) => {
         return ok({ match: matchManager.viewForUser(userId), searching: matchmaker.isQueued(userId) });
     });
 
-    on(socket, "biro_submit_setup", (payload) => {
+    on(socket, "biro_submit_setup", async (payload) => {
         if (!isObject(payload) || !isNonEmptyString(payload.matchId)) return fail("MATCH_ID_REQUIRED");
         if (!isArchetypeId(payload.archetype)) return fail("INVALID_ARCHETYPE");
+        if (!(await userOwnsBiro(userId, payload.archetype))) return fail("BIRO_LOCKED");
         return toAck(matchManager.submitSetup(payload.matchId, userId, payload.archetype));
     });
 

@@ -5,8 +5,13 @@ import { DUMMY_PASSWORD_HASH, hashPassword, signToken, verifyPassword } from "..
 
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
-// 10 wrong passwords for one account → that account's logins pause for 15 minutes.
-const failedLogins = new Limiter(10, 15 * 60_000);
+// Wrong passwords, counted per account so guessing is capped however many IPs are used:
+//   • 10 for one account from one IP → logins to that account from that IP pause for
+//     15 min. Someone guessing from elsewhere doesn't lock the real owner out.
+//   • 50 for one account from anywhere → the account pauses for 15 min (caps guessing
+//     spread across many IPs).
+const failedFromIp = new Limiter(10, 15 * 60_000);
+const failedForAccount = new Limiter(50, 15 * 60_000);
 const USERNAME_TAKEN = "Username is already taken";
 const EMAIL_TAKEN = "That email is already in use. Leave it blank, or use another one.";
 
@@ -80,9 +85,9 @@ export const login = async (req: Request, res: Response) => {
         return;
     }
 
-    // Per account, so password guessing is capped however many IPs the guesser uses.
     const accountKey = creds.username.toLowerCase();
-    const wait = failedLogins.blockedFor(accountKey);
+    const accountIpKey = `${accountKey}|${req.ip ?? "unknown"}`;
+    const wait = Math.max(failedFromIp.blockedFor(accountIpKey), failedForAccount.blockedFor(accountKey));
     if (wait > 0) {
         tooManyRequests(res, wait);
         return;
@@ -93,12 +98,15 @@ export const login = async (req: Request, res: Response) => {
     const valid = await verifyPassword(creds.password, user?.passwordHash ?? (await DUMMY_PASSWORD_HASH));
 
     if (!user || !valid) {
-        failedLogins.hit(accountKey);
+        failedFromIp.hit(accountIpKey);
+        failedForAccount.hit(accountKey);
         res.status(401).json({ message: "Invalid username or password" });
         return;
     }
 
-    failedLogins.reset(accountKey);
+    // The account-wide count isn't reset: a correct login shouldn't hand someone
+    // guessing elsewhere a fresh 50 tries.
+    failedFromIp.reset(accountIpKey);
     res.json({ token: signToken(user._id.toString()), user: toPublicUser(user) });
 };
 

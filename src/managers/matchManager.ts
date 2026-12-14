@@ -140,6 +140,7 @@ class MatchManager {
             round: 1,
             scores: { p1: 0, p2: 0 },
             turn: 1,
+            flicks: 0,
             pens: [],
             phaseEndsAt: now + SETUP_DURATION_MS,
             roundEndsAt: null,
@@ -271,6 +272,7 @@ class MatchManager {
         });
 
         player.missedTurns = 0;
+        match.flicks += 1;
         match.pendingOutcome =
             sim.outcome.kind === "knockout" ? { winnerSeat: other(sim.outcome.loser), reason: "knockout" }
             : sim.outcome.kind === "double_knockout" ? { winnerSeat: null, reason: "double_knockout" }
@@ -399,13 +401,14 @@ class MatchManager {
             winnerUserId: winner?.userId ?? null,
             scores: { ...match.scores },
             rounds: match.round,
+            flicks: match.flicks,
             endReason: reason,
             startedAt: new Date(match.createdAt),
             endedAt: new Date(),
         })
-            .then((changes) => {
-                for (const { userId, ...change } of changes) {
-                    this.server.to(userRoom(userId)).emit("biro_rating_updated", { matchId: match.id, ...change });
+            .then((rewards) => {
+                for (const { userId, ...reward } of rewards) {
+                    this.server.to(userRoom(userId)).emit("biro_match_rewards", { matchId: match.id, ...reward });
                 }
             })
             .catch((err) => console.error(`[match] gave up saving the result for ${match.id}:`, err));

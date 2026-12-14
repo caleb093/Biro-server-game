@@ -1,7 +1,7 @@
 import { IO, GameSocket, userRoom } from "./events";
 import { registerBiroHandlers } from "./biro.socket";
 import { registerChallengeHandlers } from "./challenge.socket";
-import { on, ok } from "./handler";
+import { isKicked, on, ok } from "./handler";
 import { verifyToken } from "../utils/auth";
 import User from "../models/userSchema";
 import { addSocket, removeSocket } from "../managers/presence";
@@ -21,6 +21,8 @@ export const initSockets = (io: IO) => {
             if (typeof token !== "string" || !token) return next(new Error("MISSING_AUTH_TOKEN"));
 
             const { id } = verifyToken(token);
+            // Recently kicked for flooding: refuse before touching the database.
+            if (isKicked(id)) return next(new Error("RATE_LIMITED"));
             const user = await User.findById(id).select("username").lean();
             if (!user) return next(new Error("USER_NOT_FOUND"));
 

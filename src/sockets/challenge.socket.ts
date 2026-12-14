@@ -8,6 +8,7 @@ import { isOnline } from "../managers/presence";
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
+import { userOwnsBiro } from "../services/shop";
 
 // Direct challenges: "@Khadijat, best of 3 — loser buys puff-puff".
 // Stored in MongoDB so they wait for an offline player; accepting needs the
@@ -43,6 +44,8 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
     on(socket, "challenge_send", async (payload) => {
         if (!isObject(payload) || !isNonEmptyString(payload.username, 40)) return fail("USERNAME_REQUIRED");
         if (!isArchetypeId(payload.archetype)) return fail("INVALID_ARCHETYPE");
+        // The biro is locked in now, so it has to be one they own.
+        if (!(await userOwnsBiro(userId, payload.archetype))) return fail("BIRO_LOCKED");
 
         let message = "";
         if (payload.message !== undefined && payload.message !== null) {

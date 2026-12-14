@@ -35,6 +35,7 @@ export interface BiroMatch {
     round: number;
     scores: { p1: number; p2: number };
     turn: Seat;                  // whose flick it is (or was, while settling)
+    flicks: number;              // flicks played so far, all rounds (0 = ended before anyone flicked)
     pens: Pen[];                 // authoritative board; empty during setup
 
     phaseEndsAt: number | null;  // deadline of the current phase (setup / turn / playback / intermission)

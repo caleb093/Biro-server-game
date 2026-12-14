@@ -5,10 +5,11 @@ import { Limiter, limitByIp } from "../middleware/rateLimit";
 
 const router = Router();
 
-// Per IP. Generous on purpose: players behind one school or office network
-// share an IP, so these only stop scripted floods.
-const registerLimit = limitByIp(new Limiter(10, 60 * 60_000)); // 10 accounts / hour
-const loginLimit = limitByIp(new Limiter(50, 15 * 60_000));    // 50 attempts / 15 min
+// Per IP. Loose on purpose: a whole school or a mobile network can share one IP,
+// so these only stop one machine flooding us (every attempt runs a deliberately
+// slow password hash). Password guessing is capped per account in authController.
+const registerLimit = limitByIp(new Limiter(40, 60 * 60_000));  // 40 accounts / hour
+const loginLimit = limitByIp(new Limiter(200, 15 * 60_000));    // 200 attempts / 15 min
 
 router.post("/register", registerLimit, register);
 router.post("/login", loginLimit, login);
