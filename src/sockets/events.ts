@@ -1,6 +1,7 @@
 import { Server, Socket } from "socket.io";
 import { ArchetypeId } from "../game/archetypes";
 import { SkinId } from "../game/skins";
+import { TrailId } from "../game/trails";
 import { Seat, Vec2 } from "../game/physics";
 import { BiroPhase, RoundEndReason } from "../game/types";
 import { MatchEndReason } from "../models/matchSchema";
@@ -20,12 +21,12 @@ export interface ClientPayloads {
     biro_find_match: void;
     biro_cancel_search: void;
     biro_get_state: void;                                         // ack: { match: MatchView | null, searching: boolean }
-    biro_submit_setup: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null }; // skin: must be owned, for that biro
+    biro_submit_setup: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null }; // skin, trail: must be owned (skin: for that biro)
     biro_flick: { matchId: string; contact: Vec2; drag: Vec2 };   // contact = world point on your pen, drag = pointer end − start
     biro_forfeit: { matchId: string };
 
     // Challenges
-    challenge_send: { username: string; archetype: ArchetypeId; skin?: SkinId | null; message?: string }; // ack: { challenge }
+    challenge_send: { username: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null; message?: string }; // ack: { challenge }
     challenge_list: void;                                         // ack: { incoming: ChallengeView[], outgoing: ChallengeView[] }
     challenge_accept: { challengeId: string };                    // ack: { matchId } — or { matchId: null, waiting: true } when held
     challenge_decline: { challengeId: string };
@@ -44,6 +45,7 @@ export interface PenView {
     player: Seat;
     archetype: ArchetypeId;
     skin: SkinId | null;          // null = default look
+    trail: TrailId | null;        // null = no trail
     x: number;
     y: number;
     angle: number;
@@ -58,6 +60,7 @@ export interface PlayerView {
     username: string;
     archetype: ArchetypeId | null; // opponent's pick stays hidden until setup ends
     skin: SkinId | null;           // likewise
+    trail: TrailId | null;         // likewise
     ready: boolean;
     connected: boolean;
     reconnectBy: number | null;
@@ -84,6 +87,7 @@ export interface ChallengeView {
     to: { userId: string; username: string };
     archetype: ArchetypeId;
     skin: SkinId | null;
+    trail: TrailId | null;
     message: string;
     createdAt: string;
     expiresAt: string;

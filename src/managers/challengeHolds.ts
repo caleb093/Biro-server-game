@@ -1,6 +1,4 @@
-import { ArchetypeId } from "../game/archetypes";
-import { SkinId } from "../game/skins";
-import { BiroMatch } from "../game/types";
+import { BiroMatch, Loadout } from "../game/types";
 import { Challenge } from "../models/challengeSchema";
 import { IO, userRoom } from "../sockets/events";
 import { isOnline } from "./presence";
@@ -26,8 +24,7 @@ interface Hold {
     challengeId: string;
     challenger: PlayerIdentity;
     challengee: PlayerIdentity;
-    archetype: ArchetypeId;       // the challenger's biro, locked in when sending
-    skin: SkinId | null;
+    loadout: Loadout;             // the challenger's, locked in when sending
     startsAt: number | null;      // set once the countdown runs (server ms)
     timer?: NodeJS.Timeout;
 }
@@ -62,8 +59,8 @@ class ChallengeHolds {
     }
 
     // Callers check isReserved() for both players first.
-    create(challengeId: string, challenger: PlayerIdentity, challengee: PlayerIdentity, archetype: ArchetypeId, skin: SkinId | null) {
-        const hold: Hold = { challengeId, challenger, challengee, archetype, skin, startsAt: null };
+    create(challengeId: string, challenger: PlayerIdentity, challengee: PlayerIdentity, loadout: Loadout) {
+        const hold: Hold = { challengeId, challenger, challengee, loadout, startsAt: null };
         this.byId.set(challengeId, hold);
         this.byChallenger.set(challenger.userId, hold);
         this.byChallengee.set(challengee.userId, hold);
@@ -139,7 +136,7 @@ class ChallengeHolds {
         matchmaker.leave(challengee.userId);
         matchManager.createMatch(challenger, challengee, {
             source: "challenge",
-            presets: { [challenger.userId]: { archetype: hold.archetype, skin: hold.skin } },
+            presets: { [challenger.userId]: hold.loadout },
         });
     }
 

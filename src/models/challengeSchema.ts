@@ -1,6 +1,8 @@
 import mongoose, { Schema, Types, HydratedDocument } from "mongoose";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
 import { SKIN_IDS, SkinId } from "../game/skins";
+import { TRAIL_IDS, TrailId } from "../game/trails";
+import { Loadout } from "../game/types";
 
 // A direct invite from one player to another. Lives in MongoDB (not memory)
 // because the invited player may be offline — they see it next time they open
@@ -17,10 +19,15 @@ export interface IChallenge {
     toUsername: string;
     archetype: ArchetypeId; // the challenger's biro, locked in when sending
     skin: SkinId | null;    // and its skin (null = default look)
+    trail: TrailId | null;  // and their trail (null = none)
     message: string;
     expiresAt: Date;
     createdAt: Date;
 }
+
+// The challenger's loadout, locked in when sending. (Older documents may lack the looks.)
+export const challengeLoadout = (c: Pick<IChallenge, "archetype" | "skin" | "trail">): Loadout =>
+    ({ archetype: c.archetype, skin: c.skin ?? null, trail: c.trail ?? null });
 
 export type ChallengeDocument = HydratedDocument<IChallenge>;
 
@@ -32,6 +39,7 @@ const challengeSchema = new Schema<IChallenge>(
         toUsername: { type: String, required: true },
         archetype: { type: String, enum: ARCHETYPE_IDS, required: true },
         skin: { type: String, enum: [...SKIN_IDS, null], default: null },
+        trail: { type: String, enum: [...TRAIL_IDS, null], default: null },
         message: { type: String, default: "", maxlength: CHALLENGE_MESSAGE_MAX },
         expiresAt: { type: Date, required: true },
     },

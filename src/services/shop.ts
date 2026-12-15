@@ -1,9 +1,11 @@
 import User from "../models/userSchema";
 import { ArchetypeId } from "../game/archetypes";
-import { BIRO_PRICES, isFreeBiro, ownsBiro, skinPrice } from "../game/economy";
+import { BIRO_PRICES, isFreeBiro, ownsBiro, skinPrice, trailPrice } from "../game/economy";
 import { SKINS, SkinId } from "../game/skins";
+import { TrailId } from "../game/trails";
+import { Loadout } from "../game/types";
 
-// Buying biros and skins with coins, and checking who owns what. Ownership is
+// Buying biros, skins and trails with coins, and checking who owns what. Ownership is
 // enforced on the server (picking a biro online, sending a challenge), so editing
 // the game in the browser can't unlock anything.
 
@@ -56,13 +58,38 @@ export async function buySkin(userId: string, id: SkinId): Promise<SkinBuyResult
     return { ok: false, error: "NOT_ENOUGH_COINS", coins: user.coins ?? 0 };
 }
 
-// Can this player use this biro (and skin, if any) online? Returns an error code, or
+export type TrailBuyResult =
+    | { ok: true; coins: number; ownedTrails: TrailId[] }
+    | { ok: false; error: "NOT_FOR_SALE" | "ALREADY_OWNED" | "NOT_ENOUGH_COINS" | "USER_NOT_FOUND"; coins?: number };
+
+// Trails go with any biro, so there is nothing else to own first.
+export async function buyTrail(userId: string, id: TrailId): Promise<TrailBuyResult> {
+    const price = trailPrice(id);
+    if (price === null) return { ok: false, error: "NOT_FOR_SALE" };
+
+    const updated = await User.findOneAndUpdate(
+        { _id: userId, coins: { $gte: price }, ownedTrails: { $ne: id } },
+        { $inc: { coins: -price }, $push: { ownedTrails: id } },
+        { returnDocument: "after", projection: { coins: 1, ownedTrails: 1 } }
+    ).lean();
+    if (updated) return { ok: true, coins: updated.coins, ownedTrails: updated.ownedTrails };
+
+    const user = await User.findById(userId).select({ coins: 1, ownedTrails: 1 }).lean();
+    if (!user) return { ok: false, error: "USER_NOT_FOUND" };
+    if (user.ownedTrails?.includes(id)) return { ok: false, error: "ALREADY_OWNED" };
+    return { ok: false, error: "NOT_ENOUGH_COINS", coins: user.coins ?? 0 };
+}
+
+export type LoadoutError = "BIRO_LOCKED" | "SKIN_LOCKED" | "TRAIL_LOCKED";
+
+// Can this player use this biro, skin and trail online? Returns an error code, or
 // null if they can. One database read, only when something paid is involved.
-export async function checkLoadout(userId: string, biro: ArchetypeId, skin: SkinId | null): Promise<"BIRO_LOCKED" | "SKIN_LOCKED" | null> {
+export async function checkLoadout(userId: string, { archetype: biro, skin, trail }: Loadout): Promise<LoadoutError | null> {
     if (skin !== null && SKINS[skin].biro !== biro) return "SKIN_LOCKED";
-    if (isFreeBiro(biro) && skin === null) return null;
-    const user = await User.findById(userId).select({ ownedBiros: 1, ownedSkins: 1 }).lean();
+    if (isFreeBiro(biro) && skin === null && trail === null) return null;
+    const user = await User.findById(userId).select({ ownedBiros: 1, ownedSkins: 1, ownedTrails: 1 }).lean();
     if (!ownsBiro(user?.ownedBiros, biro)) return "BIRO_LOCKED";
     if (skin !== null && !user?.ownedSkins?.includes(skin)) return "SKIN_LOCKED";
+    if (trail !== null && !user?.ownedTrails?.includes(trail)) return "TRAIL_LOCKED";
     return null;
 }

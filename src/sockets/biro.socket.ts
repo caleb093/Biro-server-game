@@ -6,6 +6,7 @@ import { challengeHolds } from "../managers/challengeHolds";
 import { isArchetypeId } from "../game/archetypes";
 import { checkLoadout } from "../services/shop";
 import { isSkinId } from "../game/skins";
+import { isTrailId } from "../game/trails";
 
 // Biro matchmaking + gameplay events. Handlers only validate the payload shape
 // and identify the caller (always from the authenticated socket, never from the
@@ -38,9 +39,12 @@ export const registerBiroHandlers = (socket: GameSocket) => {
         if (!isArchetypeId(payload.archetype)) return fail("INVALID_ARCHETYPE");
         const skin = payload.skin ?? null;
         if (skin !== null && !isSkinId(skin)) return fail("INVALID_SKIN");
-        const locked = await checkLoadout(userId, payload.archetype, skin);
+        const trail = payload.trail ?? null;
+        if (trail !== null && !isTrailId(trail)) return fail("INVALID_TRAIL");
+        const loadout = { archetype: payload.archetype, skin, trail };
+        const locked = await checkLoadout(userId, loadout);
         if (locked) return fail(locked);
-        return toAck(matchManager.submitSetup(payload.matchId, userId, payload.archetype, skin));
+        return toAck(matchManager.submitSetup(payload.matchId, userId, loadout));
     });
 
     on(socket, "biro_flick", (payload) => {

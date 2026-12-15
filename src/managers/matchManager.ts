@@ -1,6 +1,5 @@
 import { randomUUID } from "crypto";
-import { ArchetypeId, DEFAULT_ARCHETYPE } from "../game/archetypes";
-import { SkinId } from "../game/skins";
+import { DEFAULT_ARCHETYPE } from "../game/archetypes";
 import {
     Pen,
     Seat,
@@ -15,7 +14,7 @@ import {
     pointOnPen,
     simulateFlick,
 } from "../game/physics";
-import { BiroMatch, BiroPlayer, RoundEndReason } from "../game/types";
+import { BiroMatch, BiroPlayer, Loadout, RoundEndReason } from "../game/types";
 import { MatchEndReason } from "../models/matchSchema";
 import { recordMatchResult } from "../services/matchResults";
 import { GameSocket, IO, MatchView, PenView, matchRoom, userRoom } from "../sockets/events";
@@ -106,11 +105,11 @@ class MatchManager {
     // ── Creation & setup ────────────────────────────────────────────────────
 
     // Pair two online players. Seats are assigned randomly; seat 1 flicks first.
-    // `presets` lets a challenger skip setup (they chose their biro + skin when sending).
+    // `presets` lets a challenger skip setup (they chose their loadout when sending).
     createMatch(
         a: PlayerIdentity,
         b: PlayerIdentity,
-        opts: { source: BiroMatch["source"]; presets?: Record<string, { archetype: ArchetypeId; skin: SkinId | null }> }
+        opts: { source: BiroMatch["source"]; presets?: Record<string, Loadout> }
     ): BiroMatch {
         if (a.userId === b.userId) throw new Error("Cannot create a match against yourself");
         if (this.isInMatch(a.userId) || this.isInMatch(b.userId)) throw new Error("PLAYER_ALREADY_IN_MATCH");
@@ -124,6 +123,7 @@ class MatchManager {
                 seat,
                 archetype: preset?.archetype ?? null,
                 skin: preset?.skin ?? null,
+                trail: preset?.trail ?? null,
                 ready: preset !== null,
                 missedTurns: 0,
                 disconnectedAt: null,
@@ -164,7 +164,7 @@ class MatchManager {
         return match;
     }
 
-    submitSetup(matchId: string, userId: string, archetype: ArchetypeId, skin: SkinId | null = null): Result {
+    submitSetup(matchId: string, userId: string, loadout: Loadout): Result {
         const r = this.resolve(matchId, userId);
         if (!r.ok) return r;
         const { match, player } = r;
@@ -172,8 +172,9 @@ class MatchManager {
         if (match.phase !== "setup") return { ok: false, error: "NOT_IN_SETUP" };
         if (player.ready) return { ok: false, error: "ALREADY_READY" };
 
-        player.archetype = archetype;
-        player.skin = skin;
+        player.archetype = loadout.archetype;
+        player.skin = loadout.skin;
+        player.trail = loadout.trail;
         player.ready = true;
         this.server.to(matchRoom(match.id)).emit("biro_player_ready", { matchId: match.id, seat: player.seat });
 
@@ -188,6 +189,7 @@ class MatchManager {
             if (!p.ready) {
                 p.archetype = DEFAULT_ARCHETYPE;
                 p.skin = null;
+                p.trail = null;
                 p.ready = true;
             }
         }
@@ -492,6 +494,7 @@ class MatchManager {
             username: p.username,
             archetype: match.phase === "setup" && p.seat !== you ? null : p.archetype,
             skin: match.phase === "setup" && p.seat !== you ? null : p.skin,
+            trail: match.phase === "setup" && p.seat !== you ? null : p.trail,
             ready: p.ready,
             connected: p.disconnectedAt === null,
             reconnectBy: p.reconnectBy,
@@ -533,12 +536,13 @@ class MatchManager {
     }
 }
 
-// Pens as clients see them; the skin comes from the pen's player.
+// Pens as clients see them; the skin and trail come from the pen's player.
 function pensView(match: BiroMatch): PenView[] {
     return match.pens.map((p) => ({
         player: p.player,
         archetype: p.archetype,
         skin: match.players[p.player - 1].skin,
+        trail: match.players[p.player - 1].trail,
         x: p.pos.x,
         y: p.pos.y,
         angle: p.angle,

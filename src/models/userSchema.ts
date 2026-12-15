@@ -2,6 +2,7 @@ import mongoose, { Schema, HydratedDocument } from "mongoose";
 import { NEW_PLAYER_RATING, PlayerRating, RANKED_MIN_GAMES } from "../game/rating";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
 import { SKIN_IDS, SkinId } from "../game/skins";
+import { TRAIL_IDS, TrailId } from "../game/trails";
 
 export interface IUserStats {
     played: number;
@@ -25,6 +26,7 @@ export interface IUser {
     coins: number;          // earned from online matches, spent on biros (game/economy.ts)
     ownedBiros: ArchetypeId[]; // biros bought with coins (the free ones aren't listed)
     ownedSkins: SkinId[];
+    ownedTrails: TrailId[];
     bonusDay: string | null;   // "YYYY-MM-DD" of the last first-win-of-the-day bonus
     appliedMatchIds: string[]; // last few match ids already counted in stats + rating (makes result writes retry-safe)
     createdAt: Date;
@@ -85,6 +87,7 @@ const userSchema = new Schema<IUser>(
         coins: { type: Number, default: 0, min: 0 },
         ownedBiros: { type: [{ type: String, enum: ARCHETYPE_IDS }], default: [] },
         ownedSkins: { type: [{ type: String, enum: SKIN_IDS }], default: [] },
+        ownedTrails: { type: [{ type: String, enum: TRAIL_IDS }], default: [] },
         bonusDay: { type: String, default: null },
         appliedMatchIds: { type: [String], select: false, default: undefined },
     },
@@ -113,7 +116,7 @@ userSchema.pre("validate", function () {
 });
 
 // Public shape sent to clients — never includes the password hash.
-export function toPublicUser(user: Pick<UserDocument, "_id" | "username" | "stats" | "createdAt" | "coins" | "ownedBiros" | "ownedSkins">) {
+export function toPublicUser(user: Pick<UserDocument, "_id" | "username" | "stats" | "createdAt" | "coins" | "ownedBiros" | "ownedSkins" | "ownedTrails">) {
     return {
         id: user._id.toString(),
         username: user.username,
@@ -121,6 +124,7 @@ export function toPublicUser(user: Pick<UserDocument, "_id" | "username" | "stat
         coins: user.coins ?? 0,
         ownedBiros: [...(user.ownedBiros ?? [])], // bought biros only; the free ones aren't listed
         ownedSkins: [...(user.ownedSkins ?? [])],
+        ownedTrails: [...(user.ownedTrails ?? [])],
         createdAt: user.createdAt,
     };
 }

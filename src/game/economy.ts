@@ -7,6 +7,7 @@
 
 import { ArchetypeId } from "./archetypes";
 import { SKINS, SkinId, SkinTier } from "./skins";
+import { TRAILS, TrailId } from "./trails";
 import { MatchEndReason } from "../models/matchSchema";
 
 // What each biro costs. 0 = everyone has it. Keep in sync with `price` in the
@@ -34,6 +35,16 @@ export const SKIN_PRICES: Record<SkinTier, number | null> = {
 };
 
 export const skinPrice = (id: SkinId) => SKIN_PRICES[SKINS[id].tier];
+
+// Trail prices by tier; legendary is real money only, as with skins.
+// Keep in sync with TRAIL_PRICES in the frontend's trails.ts.
+export const TRAIL_PRICES: Record<SkinTier, number | null> = {
+    regular: 400,
+    rare: 800,
+    legendary: null,
+};
+
+export const trailPrice = (id: TrailId) => TRAIL_PRICES[TRAILS[id].tier];
 
 export const MATCH_COINS = {
     win: 30,

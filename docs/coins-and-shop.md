@@ -42,6 +42,22 @@ Every biro has its default look (free) plus 6 skins. They change the picture onl
 - `POST /api/shop/skins/:id/buy`, the same single atomic update as biros.
 - The list lives in `src/game/skins.ts` (server) and `components/pen-fight/skins.ts` (frontend, with names and pictures). Keep them in sync.
 
+## Flick trails
+
+The streak a biro leaves as it slides across the desk. Looks only, never physics. A trail isn't tied to a biro: it goes with whichever one you pick. No trail is the default (free).
+
+| Trail | Tier | Price |
+|---|---|---|
+| Ink Spill, Chalk Dust | Regular | 400 coins |
+| Green White Green, Rainbow | Rare | 800 coins |
+| Fire, Shine Shine | Legendary | real money, coming with card payments ("Soon") |
+
+- Same rules as skins: any trail can be tried vs Computer; online only owned ones (`TRAIL_LOCKED`). Nothing else needs owning first.
+- `POST /api/shop/trails/:id/buy`, the same single atomic update as biros and skins.
+- Both players see both trails. Like the biro and skin, the opponent's trail stays hidden until setup ends.
+- Drawn in code on the frontend (no pictures to load), from how far each pen moved since the last frame, so they look the same vs Computer and when replaying an online flick.
+- The list lives in `src/game/trails.ts` (server) and `components/pen-fight/trails.ts` (frontend, with names and drawing). Keep them in sync.
+
 ## Locked online, free to try vs Computer
 
 - vs Computer: every biro can be picked; unowned ones are tagged "Trial".
@@ -54,7 +70,7 @@ Every biro has its default look (free) plus 6 skins. They change the picture onl
 
 ## Where things live
 
-- Prices and payout rules: `src/game/economy.ts`. This is what the server charges.
+- Prices and payout rules: `src/game/economy.ts` (biros, skins, trails). This is what the server charges.
 - Shop: `src/services/shop.ts`, `src/controllers/shopController.ts`, `/api/shop`.
 - Payout: `src/services/matchResults.ts`.
-- The frontend copies the prices in `archetypes.ts` (`price`) for display. When you change a price, change both.
+- The frontend copies the prices for display: `archetypes.ts` (`price`), `skins.ts` and `trails.ts` (`SKIN_PRICES`, `TRAIL_PRICES`). When you change a price, change both.

@@ -1,7 +1,15 @@
 import { ArchetypeId } from "./archetypes";
 import { SkinId } from "./skins";
+import { TrailId } from "./trails";
 import { Pen, Seat } from "./physics";
 import { MatchEndReason } from "../models/matchSchema";
+
+// What a player brings to a match: a biro, plus looks that never change the physics.
+export interface Loadout {
+    archetype: ArchetypeId;
+    skin: SkinId | null;   // null = the biro's default look
+    trail: TrailId | null; // null = no trail
+}
 
 // Phases of a live match:
 //   setup      — both players pick a biro (countdown; defaults applied on expiry)
@@ -17,6 +25,7 @@ export interface BiroPlayer {
     seat: Seat;
     archetype: ArchetypeId | null;
     skin: SkinId | null;         // null = the biro's default look
+    trail: TrailId | null;       // null = no trail
     ready: boolean;              // setup submitted
     missedTurns: number;         // consecutive turn timeouts (AFK detection)
     disconnectedAt: number | null;

@@ -1,7 +1,7 @@
 import { isValidObjectId, Types } from "mongoose";
 import { ChallengeView, GameSocket, IO, userRoom } from "./events";
 import { on, ok, fail, isObject, isNonEmptyString } from "./handler";
-import { Challenge, IChallenge, CHALLENGE_MESSAGE_MAX, CHALLENGE_TTL_MS } from "../models/challengeSchema";
+import { Challenge, IChallenge, CHALLENGE_MESSAGE_MAX, CHALLENGE_TTL_MS, challengeLoadout } from "../models/challengeSchema";
 import User from "../models/userSchema";
 import { isArchetypeId } from "../game/archetypes";
 import { isOnline } from "../managers/presence";
@@ -10,6 +10,7 @@ import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { checkLoadout } from "../services/shop";
 import { isSkinId } from "../game/skins";
+import { isTrailId } from "../game/trails";
 
 // Direct challenges: "@Khadijat, best of 3 — loser buys puff-puff".
 // Stored in MongoDB so they wait for an offline player; accepting needs the
@@ -26,8 +27,7 @@ function toChallengeView(c: ChallengeLike): ChallengeView {
         id: c._id.toString(),
         from: { userId: fromId, username: c.fromUsername, online: isOnline(fromId) },
         to: { userId: c.to.toString(), username: c.toUsername },
-        archetype: c.archetype,
-        skin: c.skin ?? null,
+        ...challengeLoadout(c),
         message: c.message,
         createdAt: c.createdAt.toISOString(),
         expiresAt: c.expiresAt.toISOString(),
@@ -48,8 +48,11 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         if (!isArchetypeId(payload.archetype)) return fail("INVALID_ARCHETYPE");
         const skin = payload.skin ?? null;
         if (skin !== null && !isSkinId(skin)) return fail("INVALID_SKIN");
-        // The biro and skin are locked in now, so they have to be ones they own.
-        const locked = await checkLoadout(userId, payload.archetype, skin);
+        const trail = payload.trail ?? null;
+        if (trail !== null && !isTrailId(trail)) return fail("INVALID_TRAIL");
+        // The loadout is locked in now, so it has to be things they own.
+        const loadout = { archetype: payload.archetype, skin, trail };
+        const locked = await checkLoadout(userId, loadout);
         if (locked) return fail(locked);
 
         let message = "";
@@ -79,8 +82,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
                 fromUsername: username,
                 to: targetId,
                 toUsername: target.username,
-                archetype: payload.archetype,
-                skin,
+                ...loadout,
                 message,
                 expiresAt: new Date(now.getTime() + CHALLENGE_TTL_MS),
             });
@@ -150,7 +152,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         if (early === "CHALLENGER_IN_MATCH") {
             // Hold: the challenge stays put and the match starts when theirs ends.
             matchmaker.leave(userId);
-            challengeHolds.create(challengeId, { userId: challengerId, username: challenge.fromUsername }, { userId, username }, challenge.archetype, challenge.skin ?? null);
+            challengeHolds.create(challengeId, { userId: challengerId, username: challenge.fromUsername }, { userId, username }, challengeLoadout(challenge));
             return ok({ matchId: null, waiting: true });
         }
         if (early) return fail(early);
@@ -172,7 +174,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         const match = matchManager.createMatch(
             { userId: challengerId, username: challenge.fromUsername },
             { userId, username },
-            { source: "challenge", presets: { [challengerId]: { archetype: challenge.archetype, skin: challenge.skin ?? null } } }
+            { source: "challenge", presets: { [challengerId]: challengeLoadout(challenge) } }
         );
         return ok({ matchId: match.id });
     });

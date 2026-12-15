@@ -72,6 +72,7 @@ type PublicUser = {
     coins: number;
     ownedBiros: ArchetypeId[];   // bought biros only; lucky and leo are free for everyone (§11)
     ownedSkins: SkinId[];
+    ownedTrails: TrailId[];
     createdAt: string;
 };
 ```
@@ -146,6 +147,8 @@ Never put identity (userId/username) in payloads — the server identifies the c
 export type Seat = 1 | 2;
 export type Vec2 = { x: number; y: number };
 export type ArchetypeId = "bic" | "lucky" | "racer" | "leo" | "multi";
+export type SkinId = string;  // e.g. "lucky-flag" — the full list is src/game/skins.ts
+export type TrailId = "ink-spill" | "chalk-dust" | "green-white-green" | "rainbow" | "fire" | "shine-shine";
 
 export type BiroPhase = "setup" | "aim" | "settling" | "round-over" | "complete";
 export type RoundEndReason = "knockout" | "double_knockout" | "time";
@@ -158,6 +161,7 @@ export interface PenView {
     player: Seat;
     archetype: ArchetypeId;
     skin: SkinId | null;           // null = default look
+    trail: TrailId | null;         // flick trail; null = none
     x: number;
     y: number;
     angle: number;     // radians, continuous (not wrapped)
@@ -172,6 +176,7 @@ export interface PlayerView {
     username: string;
     archetype: ArchetypeId | null; // the opponent's pick is null (hidden) during setup
     skin: SkinId | null;           // likewise; null = default look
+    trail: TrailId | null;         // likewise; null = no trail
     ready: boolean;                // has picked a biro
     connected: boolean;
     reconnectBy: number | null;    // server ms deadline while disconnected
@@ -198,6 +203,7 @@ export interface ChallengeView {
     to: { userId: string; username: string };
     archetype: ArchetypeId;        // the challenger's biro, chosen when sending
     skin: SkinId | null;           // and its skin
+    trail: TrailId | null;         // and their trail
     message: string;
     createdAt: string;             // ISO
     expiresAt: string;             // ISO (24 h after sending)
@@ -210,11 +216,11 @@ export interface ClientToServerEvents {
     biro_find_match: (payload: null, ack: Ack<{ searching: boolean; matchId: string | null }>) => void;
     biro_cancel_search: (payload: null, ack: Ack<{ wasSearching: boolean }>) => void;
     biro_get_state: (payload: null, ack: Ack<{ match: MatchView | null; searching: boolean }>) => void;
-    biro_submit_setup: (payload: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null }, ack: Ack) => void;
+    biro_submit_setup: (payload: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null }, ack: Ack) => void;
     biro_flick: (payload: { matchId: string; contact: Vec2; drag: Vec2 }, ack: Ack) => void;
     biro_forfeit: (payload: { matchId: string }, ack: Ack) => void;
 
-    challenge_send: (payload: { username: string; archetype: ArchetypeId; skin?: SkinId | null; message?: string }, ack: Ack<{ challenge: ChallengeView }>) => void;
+    challenge_send: (payload: { username: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null; message?: string }, ack: Ack<{ challenge: ChallengeView }>) => void;
     challenge_list: (payload: null, ack: Ack<{ incoming: ChallengeView[]; outgoing: ChallengeView[] }>) => void;
     challenge_accept: (payload: { challengeId: string }, ack: Ack<{ matchId: string | null; waiting?: boolean }>) => void;
     challenge_decline: (payload: { challengeId: string }, ack: Ack) => void;
@@ -304,8 +310,8 @@ Register the match listeners (`biro_match_found`, `biro_resume`, `biro_match_com
 
 - Show **one** `PlayerSetup` for the local player only (`player = match.you`, so the ink colour matches their seat). The local `pvp` flow's "P1 then P2" doesn't apply.
 - Show the countdown from `match.phaseEndsAt` and the opponent's username/ready state (`players[...]`). The opponent's `archetype` is `null` until the round starts.
-- Confirm → `biro_submit_setup { matchId, archetype, skin }` (no loadout; `skin` null or left out = default look). Then show "Waiting for <opponent>…".
-  - Errors: `INVALID_ARCHETYPE`, `INVALID_SKIN`, `BIRO_LOCKED` (not bought), `SKIN_LOCKED` (not bought, or not this biro's), `NOT_IN_SETUP` (setup already over), `ALREADY_READY`, `MATCH_NOT_FOUND`, `NOT_IN_MATCH`.
+- Confirm → `biro_submit_setup { matchId, archetype, skin, trail }` (no loadout; `skin` / `trail` null or left out = default look / no trail). Then show "Waiting for <opponent>…".
+  - Errors: `INVALID_ARCHETYPE`, `INVALID_SKIN`, `BIRO_LOCKED` (not bought), `SKIN_LOCKED` (not bought, or not this biro's), `INVALID_TRAIL`, `TRAIL_LOCKED` (not bought), `NOT_IN_SETUP` (setup already over), `ALREADY_READY`, `MATCH_NOT_FOUND`, `NOT_IN_MATCH`.
 - Show paid biros the user doesn't own as locked, with a Buy button (§11).
 - `biro_player_ready { seat }` → mark that player ready.
 - `biro_round_start` → go to the game screen. **It can arrive while the user is still picking** (setup timer expired, server assigned `"lucky"`). Leave the setup screen in that case.
@@ -435,7 +441,7 @@ socket.emit("challenge_send", { username, archetype, message }, (res) => { /* re
 
 - The challenger picks their biro **now**, so it must be one they own. When accepted, they skip setup.
 - `message` is optional, up to 140 characters (trimmed).
-- Errors: `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING` (one pending challenge per pair), `TOO_MANY_CHALLENGES` (max 10 outgoing), `MESSAGE_TOO_LONG`, `INVALID_ARCHETYPE`, `INVALID_SKIN`, `BIRO_LOCKED`, `SKIN_LOCKED`.
+- Errors: `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING` (one pending challenge per pair), `TOO_MANY_CHALLENGES` (max 10 outgoing), `MESSAGE_TOO_LONG`, `INVALID_ARCHETYPE`, `INVALID_SKIN`, `INVALID_TRAIL`, `BIRO_LOCKED`, `SKIN_LOCKED`, `TRAIL_LOCKED`.
 
 **Listing.** Replace `DUMMY_CHALLENGES` with `challenge_list`. Fetch when the modal opens, and keep the list in sync with the live events below. Map to the existing `Challenge` shape:
 
@@ -483,7 +489,7 @@ const toChallenge = (c: ChallengeView): Challenge & { online: boolean } => ({
 | `GRAB_OFF_PEN` | grab point wasn't on your own pen |
 | `FLICK_TOO_SMALL` | drag < 6 world units |
 | `NO_BOARD` | no pens yet |
-| `BIRO_LOCKED`, `SKIN_LOCKED` | picked (or challenged with) a paid biro or skin you haven't bought |
+| `BIRO_LOCKED`, `SKIN_LOCKED`, `TRAIL_LOCKED` | picked (or challenged with) a paid biro, skin or trail you haven't bought |
 | `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING`, `TOO_MANY_CHALLENGES`, `MESSAGE_TOO_LONG` | challenge send |
 | `CHALLENGE_NOT_FOUND`, `CHALLENGER_OFFLINE`, `CHALLENGER_BUSY`, `ALREADY_WAITING`, `CHALLENGE_STARTING` | challenge accept/decline/cancel |
 | `WAITING_FOR_CHALLENGE` | `biro_find_match` while waiting on a held challenge |
@@ -537,18 +543,19 @@ interface MyStanding {
 - Win rate, if you want it, is `wins / played`, computed on the client.
 - The data is cached briefly on the server: a finished match shows up within about 2 seconds, otherwise pages refresh every 30 seconds. Refetch when the modal opens; there is no socket push for the leaderboard.
 
-## 11. Coins, biros and skins shop
+## 11. Coins, biros, skins and trails shop
 
 Rules and prices are in `docs/coins-and-shop.md`. In short: coins come from online matches only, Lucky and Leo Smart are free, the rest are bought. vs Computer runs in the browser, so let players try **every** biro there; online, the server only accepts biros they own (`BIRO_LOCKED`).
 
 | Endpoint | Auth | Response |
 |---|---|---|
-| `GET /api/shop` | `Bearer` token | `{ coins, biros: [{ id, price, owned }], skins: [{ id, biro, tier, price, owned }] }` (skin `price` null = not sold for coins) |
+| `GET /api/shop` | `Bearer` token | `{ coins, biros: [{ id, price, owned }], skins: [{ id, biro, tier, price, owned }], trails: [{ id, tier, price, owned }] }` (`price` null = not sold for coins) |
 | `POST /api/shop/biros/:id/buy` | `Bearer` token | `200 { coins, ownedBiros }` |
 | `POST /api/shop/skins/:id/buy` | `Bearer` token | `200 { coins, ownedSkins }` |
+| `POST /api/shop/trails/:id/buy` | `Bearer` token | `200 { coins, ownedTrails }` |
 
-- Buy errors (`{ message, code }`): `400 NOT_ENOUGH_COINS` (message says how many more), `409 ALREADY_OWNED` (also for free biros), `404 UNKNOWN_BIRO` / `UNKNOWN_SKIN`, `401` logged out. Skins also: `400 BIRO_REQUIRED` (buy the biro first), `403 NOT_FOR_SALE` (legendary).
-- Pens (`PenView`) carry `skin`, so draw each pen with its skin's picture.
+- Buy errors (`{ message, code }`): `400 NOT_ENOUGH_COINS` (message says how many more), `409 ALREADY_OWNED` (also for free biros), `404 UNKNOWN_BIRO` / `UNKNOWN_SKIN` / `UNKNOWN_TRAIL`, `401` logged out. Skins also: `400 BIRO_REQUIRED` (buy the biro first). Skins and trails: `403 NOT_FOR_SALE` (legendary).
+- Pens (`PenView`) carry `skin` and `trail`, so draw each pen with its skin's picture and its trail.
 - After a buy, patch the stored user with the returned `coins` and `ownedBiros`.
 - Prices are also in the frontend's `archetypes.ts` (`price`) for display; the server's `src/game/economy.ts` is what's charged. Keep them in sync.
 
