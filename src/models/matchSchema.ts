@@ -25,7 +25,7 @@ export interface IMatchPlayer {
 
 export interface IMatch {
     matchId: string;
-    source: "matchmaking" | "challenge";
+    source: "matchmaking" | "challenge" | "rematch";
     players: IMatchPlayer[];
     winner: Types.ObjectId | null; // null = draw
     scores: { p1: number; p2: number };
@@ -58,7 +58,7 @@ const matchPlayerSchema = new Schema<IMatchPlayer>(
 
 const matchSchema = new Schema<IMatch>({
     matchId: { type: String, required: true, unique: true },
-    source: { type: String, enum: ["matchmaking", "challenge"], required: true },
+    source: { type: String, enum: ["matchmaking", "challenge", "rematch"], required: true },
     players: { type: [matchPlayerSchema], required: true },
     winner: { type: Schema.Types.ObjectId, ref: "User", default: null },
     scores: {

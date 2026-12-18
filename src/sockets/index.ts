@@ -8,10 +8,12 @@ import { addSocket, removeSocket } from "../managers/presence";
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
+import { rematches } from "../managers/rematches";
 
 export const initSockets = (io: IO) => {
     matchManager.init(io);
     challengeHolds.init(io);
+    rematches.init(io); // after challengeHolds (see rematches.ts)
 
     // Authenticate every connection with the same JWT the REST API issues:
     //   io(URL, { auth: { token } })
@@ -63,6 +65,7 @@ export const initSockets = (io: IO) => {
             matchmaker.leave(userId);
             matchManager.handleDisconnect(userId);
             challengeHolds.handleOffline(userId);
+            rematches.handleOffline(userId);
         });
     });
 };

@@ -3,6 +3,7 @@ import { on, ok, fail, toAck, isObject, isNonEmptyString, isVec2 } from "./handl
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
+import { rematches } from "../managers/rematches";
 import { isArchetypeId } from "../game/archetypes";
 import { checkLoadout } from "../services/shop";
 import { isSkinId } from "../game/skins";
@@ -18,6 +19,7 @@ export const registerBiroHandlers = (socket: GameSocket) => {
     on(socket, "biro_find_match", async () => {
         // Waiting on (or for) a held challenge — that match starts on its own.
         if (challengeHolds.isReserved(userId)) return fail("WAITING_FOR_CHALLENGE");
+        rematches.leave(userId); // a new opponent instead of a rematch
         const r = await matchmaker.join({ userId, username });
         if (!r.ok) return fail(r.error);
         // When paired, biro_match_found is emitted to both players.
@@ -57,5 +59,17 @@ export const registerBiroHandlers = (socket: GameSocket) => {
     on(socket, "biro_forfeit", (payload) => {
         if (!isObject(payload) || !isNonEmptyString(payload.matchId)) return fail("MATCH_ID_REQUIRED");
         return toAck(matchManager.forfeit(payload.matchId, userId));
+    });
+
+    // After a match: both press Rematch → biro_match_found for the new match.
+    on(socket, "biro_rematch_request", (payload) => {
+        if (!isObject(payload) || !isNonEmptyString(payload.matchId)) return fail("MATCH_ID_REQUIRED");
+        const r = rematches.request(payload.matchId, userId);
+        return r.ok ? ok({ started: r.started }) : fail(r.error);
+    });
+
+    on(socket, "biro_rematch_decline", (payload) => {
+        if (!isObject(payload) || !isNonEmptyString(payload.matchId)) return fail("MATCH_ID_REQUIRED");
+        return toAck(rematches.decline(payload.matchId, userId));
     });
 };

@@ -8,6 +8,7 @@ import { isOnline } from "../managers/presence";
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
+import { rematches } from "../managers/rematches";
 import { checkLoadout } from "../services/shop";
 import { isSkinId } from "../game/skins";
 import { isTrailId } from "../game/trails";
@@ -152,6 +153,7 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         if (early === "CHALLENGER_IN_MATCH") {
             // Hold: the challenge stays put and the match starts when theirs ends.
             matchmaker.leave(userId);
+            rematches.leave(userId); // waiting on this instead
             challengeHolds.create(challengeId, { userId: challengerId, username: challenge.fromUsername }, { userId, username }, challengeLoadout(challenge));
             return ok({ matchId: null, waiting: true });
         }

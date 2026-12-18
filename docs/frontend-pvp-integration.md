@@ -210,6 +210,17 @@ export interface ChallengeView {
     hold: { startsAt: number | null } | null; // accepted while the challenger was mid-match (see §8); startsAt = countdown end, server ms
 }
 
+export type RematchClosedReason = "declined" | "offline" | "busy" | "expired";
+
+// The rematch offer after a finished match (see docs/rematch.md). Sent to both players.
+export interface RematchView {
+    matchId: string;                    // the finished match
+    expiresAt: number;                  // server ms (30 s after the match ended)
+    requested: Seat[];                  // seats (in the finished match) that pressed Rematch
+    closed: RematchClosedReason | null; // null = still open
+    by: Seat | null;                    // who closed it (null for expired)
+}
+
 export interface ClientToServerEvents {
     ping_check: (payload: null, ack: Ack<{ serverTime: number }>) => void;
 
@@ -219,6 +230,8 @@ export interface ClientToServerEvents {
     biro_submit_setup: (payload: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null }, ack: Ack) => void;
     biro_flick: (payload: { matchId: string; contact: Vec2; drag: Vec2 }, ack: Ack) => void;
     biro_forfeit: (payload: { matchId: string }, ack: Ack) => void;
+    biro_rematch_request: (payload: { matchId: string }, ack: Ack<{ started: boolean }>) => void; // started = you were the second to ask
+    biro_rematch_decline: (payload: { matchId: string }, ack: Ack) => void;                       // closes the offer for both
 
     challenge_send: (payload: { username: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null; message?: string }, ack: Ack<{ challenge: ChallengeView }>) => void;
     challenge_list: (payload: null, ack: Ack<{ incoming: ChallengeView[]; outgoing: ChallengeView[] }>) => void;
@@ -276,6 +289,7 @@ export interface ServerToClientEvents {
     biro_player_disconnected: (data: { matchId: string; seat: Seat; reconnectBy: number }) => void;
     biro_player_reconnected: (data: { matchId: string; seat: Seat }) => void;
     biro_resume: (data: { match: MatchView }) => void;
+    biro_rematch: (data: RematchView) => void; // offer opened, someone pressed Rematch, or it closed
 
     challenge_received: (data: ChallengeView) => void;
     challenge_declined: (data: { challengeId: string; by: string }) => void; // by = username who declined
@@ -417,7 +431,8 @@ function advancePlayback(now: number) {
 
 **Buttons.**
 - Exit (mid-match) → confirm "Leaving forfeits the match", then `biro_forfeit { matchId }`, then leave when `biro_match_completed` arrives.
-- Match-over "Play Again" → `biro_find_match` (there is no rematch; this queues for a new opponent). "Main Menu" → idle.
+- Match-over "Rematch" → `biro_rematch_request { matchId }` (only while a `biro_rematch` offer for this match is open; 30 s countdown on the button). When both have asked, `biro_match_found` arrives with the same loadouts, no setup, and the loser flicks first. Full flow in `server-birogame/docs/rematch.md`.
+- "Find new match" → `biro_find_match` (closes the rematch offer). "Main Menu" → `biro_rematch_decline`, then idle.
 
 **Opponent connection.**
 - `biro_player_disconnected { seat, reconnectBy }` → banner "<opponent> disconnected — waiting 0:30" (count down to `reconnectBy`). The game keeps going; their turns time out normally.
@@ -493,6 +508,7 @@ const toChallenge = (c: ChallengeView): Challenge & { online: boolean } => ({
 | `USER_NOT_FOUND`, `CANNOT_CHALLENGE_SELF`, `CHALLENGE_ALREADY_PENDING`, `TOO_MANY_CHALLENGES`, `MESSAGE_TOO_LONG` | challenge send |
 | `CHALLENGE_NOT_FOUND`, `CHALLENGER_OFFLINE`, `CHALLENGER_BUSY`, `ALREADY_WAITING`, `CHALLENGE_STARTING` | challenge accept/decline/cancel |
 | `WAITING_FOR_CHALLENGE` | `biro_find_match` while waiting on a held challenge |
+| `REMATCH_UNAVAILABLE` | rematch offer already closed or expired |
 | `RATE_LIMITED` | more than 30 calls of one event in 5 s. Keep going (60 of one event, or 120 in total, in 5 s) and the server disconnects all your sockets and refuses reconnects for 60 s (`connect_error` with message `RATE_LIMITED`) |
 | `INTERNAL_ERROR` | server bug: show a generic error |
 
@@ -562,7 +578,6 @@ Rules and prices are in `docs/coins-and-shop.md`. In short: coins come from onli
 ## 12. Not available yet (don't build UI that depends on these)
 
 - Power-ups in online matches.
-- Rematch with the same opponent ("Play Again" just re-queues).
 - Spectating, or seeing the opponent's aim line before they flick.
 
 ## 13. Done checklist
@@ -573,7 +588,7 @@ Rules and prices are in `docs/coins-and-shop.md`. In short: coins come from onli
 - [ ] Setup: single picker for `match.you`, countdown, waiting state, auto-advance on `biro_round_start`.
 - [ ] Game (online): no local physics; input only on your turn; `biro_flick` sends `contact` + raw `drag`; frame playback with interpolation, then snap to `pens`.
 - [ ] Server events drive turns, round overlays, match-over overlay (all end reasons), opponent disconnect banner.
-- [ ] Exit = forfeit with confirmation; Play Again re-queues.
+- [ ] Exit = forfeit with confirmation; Rematch button with countdown; Find new match re-queues.
 - [ ] Reload mid-match restores the game via `biro_resume` / `biro_get_state`.
 - [ ] Challenges: send UI, live list from `challenge_list`, accept/reject/cancel, live events + badge.
 - [ ] Leaderboard modal: paginated `GET /api/leaderboard`, own row highlighted, `/me` standing pinned.

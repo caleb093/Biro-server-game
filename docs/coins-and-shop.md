@@ -35,10 +35,10 @@ Every biro has its default look (free) plus 6 skins. They change the picture onl
 |---|---|
 | Regular | 400 coins |
 | Rare | 800 coins |
-| Legendary | real money, coming with card payments (shown as "Coming soon") |
+| Legendary | ₦2,500 real money, coming with card payments (shown as "Coming soon") |
 
 - You need the biro before you can buy its skins.
-- Same rules as biros: any skin can be tried vs Computer; online only owned ones (`SKIN_LOCKED`).
+- Skins are never a free trial: only owned ones can be played, vs Computer too (the loadout screen blocks it; vs Computer runs in the browser). Online the server also checks (`SKIN_LOCKED`). Any skin can still be looked at.
 - `POST /api/shop/skins/:id/buy`, the same single atomic update as biros.
 - The list lives in `src/game/skins.ts` (server) and `components/pen-fight/skins.ts` (frontend, with names and pictures). Keep them in sync.
 
@@ -50,9 +50,9 @@ The streak a biro leaves as it slides across the desk. Looks only, never physics
 |---|---|---|
 | Ink Spill, Chalk Dust | Regular | 400 coins |
 | Green White Green, Rainbow | Rare | 800 coins |
-| Fire, Shine Shine | Legendary | real money, coming with card payments ("Soon") |
+| Fire, Shine Shine | Legendary | ₦2,000 real money, coming with card payments ("Soon") |
 
-- Same rules as skins: any trail can be tried vs Computer; online only owned ones (`TRAIL_LOCKED`). Nothing else needs owning first.
+- Same rules as skins: never a free trial, so only owned trails can be played, vs Computer too (the loadout screen blocks it). Online the server also checks (`TRAIL_LOCKED`). Nothing else needs owning first.
 - `POST /api/shop/trails/:id/buy`, the same single atomic update as biros and skins.
 - Both players see both trails. Like the biro and skin, the opponent's trail stays hidden until setup ends.
 - Drawn in code on the frontend (no pictures to load), from how far each pen moved since the last frame, so they look the same vs Computer and when replaying an online flick.
@@ -60,13 +60,29 @@ The streak a biro leaves as it slides across the desk. Looks only, never physics
 
 ## Locked online, free to try vs Computer
 
-- vs Computer: every biro can be picked; unowned ones are tagged "Trial".
+- vs Computer: every biro can be picked in its default look; unowned ones are tagged "Trial". Skins and trails are not: only owned ones.
 - Online: only biros you own. The server checks when you pick (`biro_submit_setup`) and when you send a challenge (`challenge_send`), and returns `BIRO_LOCKED` otherwise.
 - Not picking in time online gives you a Lucky (free).
 
 ## Buying
 
 `POST /api/shop/biros/:id/buy` uses one atomic update: it takes the coins only if you have enough and don't already own the biro. A double click or two tabs can't buy twice or go below zero.
+
+## Coin packs (planned, Flutterwave)
+
+Coins bought with naira. Base rate ₦2 per coin; bigger packs add a bonus.
+
+| Price | Coins | Bonus |
+|---|---|---|
+| ₦1,000 | 500 | none |
+| ₦2,000 | 1,050 | +5% |
+| ₦3,000 | 1,650 | +10% |
+| ₦4,000 | 2,400 | +20% ("Popular") |
+| ₦8,000 | 5,500 | +38% ("Best value") |
+
+- Legendaries are priced above what a rare item costs in coins (800 coins ≈ ₦1,600), so the top tier never looks cheaper than the one below it.
+- The frontend has the buying screen (click your coin balance on the home page or in the inventory), but Pay doesn't start a payment yet. The pack list is in the frontend's `components/pen-fight/coin-packs.ts` for now; when payments go in it moves here (next to `BIRO_PRICES`) and the client fetches it.
+- Payment flow: the server starts a Flutterwave checkout and saves a pending payment; Flutterwave's confirmation (signature and amount checked) marks it paid and adds the coins in one update, safe to repeat. Coins are never added on the client's word.
 
 ## Where things live
 

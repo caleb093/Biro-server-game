@@ -6,6 +6,7 @@ import { Seat, Vec2 } from "../game/physics";
 import { BiroPhase, RoundEndReason } from "../game/types";
 import { MatchEndReason } from "../models/matchSchema";
 import type { HoldEndReason } from "../managers/challengeHolds";
+import type { RematchClosedReason } from "../managers/rematches";
 
 // The socket protocol in one place. Copy these types to the frontend.
 //
@@ -24,6 +25,8 @@ export interface ClientPayloads {
     biro_submit_setup: { matchId: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null }; // skin, trail: must be owned (skin: for that biro)
     biro_flick: { matchId: string; contact: Vec2; drag: Vec2 };   // contact = world point on your pen, drag = pointer end − start
     biro_forfeit: { matchId: string };
+    biro_rematch_request: { matchId: string };                    // the match just finished · ack: { started } (true = you were the second to ask)
+    biro_rematch_decline: { matchId: string };                    // "no thanks", or leaving the result screen — closes the offer for both
 
     // Challenges
     challenge_send: { username: string; archetype: ArchetypeId; skin?: SkinId | null; trail?: TrailId | null; message?: string }; // ack: { challenge }
@@ -96,6 +99,16 @@ export interface ChallengeView {
     hold: { startsAt: number | null } | null;
 }
 
+// The rematch offer after a finished match (managers/rematches.ts). Sent to both
+// players whenever it changes; once both have asked, biro_match_found follows instead.
+export interface RematchView {
+    matchId: string;                    // the match that just finished
+    expiresAt: number;                  // epoch ms — the offer closes by itself then
+    requested: Seat[];                  // seats (in the finished match) that pressed Rematch
+    closed: RematchClosedReason | null; // null = still open
+    by: Seat | null;                    // who closed it (null when it expired)
+}
+
 export interface ServerToClientEvents {
     pong_check: (data: { serverTime: number }) => void;
 
@@ -147,6 +160,7 @@ export interface ServerToClientEvents {
     biro_player_disconnected: (data: { matchId: string; seat: Seat; reconnectBy: number }) => void;
     biro_player_reconnected: (data: { matchId: string; seat: Seat }) => void;
     biro_resume: (data: { match: MatchView }) => void;
+    biro_rematch: (data: RematchView) => void;
 
     challenge_received: (data: ChallengeView) => void;
     challenge_declined: (data: { challengeId: string; by: string }) => void;

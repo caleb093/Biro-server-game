@@ -58,14 +58,20 @@ class MatchManager {
     private matches = new Map<string, BiroMatch>();
     private matchIdByUser = new Map<string, string>();
     private completedListeners: ((match: BiroMatch) => void)[] = [];
+    private createdListeners: ((match: BiroMatch) => void)[] = [];
 
     init(io: IO) {
         this.io = io;
     }
 
-    // Called after a match ends and its players are free again (e.g. challenge holds).
+    // Called after a match ends and its players are free again (e.g. challenge holds, rematches).
     onCompleted(listener: (match: BiroMatch) => void) {
         this.completedListeners.push(listener);
+    }
+
+    // Called once a match is created (e.g. a pending rematch offer is off once a player is in another match).
+    onCreated(listener: (match: BiroMatch) => void) {
+        this.createdListeners.push(listener);
     }
 
     private get server(): IO {
@@ -104,17 +110,22 @@ class MatchManager {
 
     // ── Creation & setup ────────────────────────────────────────────────────
 
-    // Pair two online players. Seats are assigned randomly; seat 1 flicks first.
-    // `presets` lets a challenger skip setup (they chose their loadout when sending).
+    // Pair two online players. Seats are assigned randomly unless `firstUserId` says
+    // who takes seat 1; seat 1 flicks first. `presets` lets a player skip setup (a
+    // challenger chose their loadout when sending). If every player is preset (a
+    // rematch), setup is skipped and round 1 starts straight away.
     createMatch(
         a: PlayerIdentity,
         b: PlayerIdentity,
-        opts: { source: BiroMatch["source"]; presets?: Record<string, Loadout> }
+        opts: { source: BiroMatch["source"]; presets?: Record<string, Loadout>; firstUserId?: string }
     ): BiroMatch {
         if (a.userId === b.userId) throw new Error("Cannot create a match against yourself");
         if (this.isInMatch(a.userId) || this.isInMatch(b.userId)) throw new Error("PLAYER_ALREADY_IN_MATCH");
 
-        const [first, second] = Math.random() < 0.5 ? [a, b] : [b, a];
+        const [first, second] =
+            opts.firstUserId === a.userId ? [a, b]
+            : opts.firstUserId === b.userId ? [b, a]
+            : Math.random() < 0.5 ? [a, b] : [b, a];
         const makePlayer = (p: PlayerIdentity, seat: Seat): BiroPlayer => {
             const preset = opts.presets?.[p.userId] ?? null;
             return {
@@ -155,12 +166,21 @@ class MatchManager {
             this.server.in(userRoom(p.userId)).socketsJoin(matchRoom(match.id));
         }
 
-        this.schedule(match, SETUP_DURATION_MS, () => this.onSetupTimeout(match));
+        // Everyone preset: straight into round 1, so match_found already carries the board.
+        if (match.players.every((p) => p.ready)) this.beginRound(match, 1);
+        else this.schedule(match, SETUP_DURATION_MS, () => this.onSetupTimeout(match));
         for (const p of match.players) {
             this.server.to(userRoom(p.userId)).emit("biro_match_found", { match: this.view(match, p.userId) });
         }
 
         console.log(`[match] ${match.id} created (${match.source}): ${match.players[0].username} vs ${match.players[1].username}`);
+        for (const listener of this.createdListeners) {
+            try {
+                listener(match);
+            } catch (err) {
+                console.error(`[match] creation listener failed for ${match.id}:`, err);
+            }
+        }
         return match;
     }
 
@@ -200,16 +220,20 @@ class MatchManager {
 
     private startRound(match: BiroMatch, startingSeat: Seat) {
         if (match.status !== "active") return;
+        this.beginRound(match, startingSeat);
+        for (const p of match.players) {
+            this.server.to(userRoom(p.userId)).emit("biro_round_start", { match: this.view(match, p.userId) });
+        }
+    }
+
+    // Place the pens and open the first turn (no event: startRound or createMatch sends it).
+    private beginRound(match: BiroMatch, startingSeat: Seat) {
         const [p1, p2] = match.players;
         match.pens = placePens(p1.archetype ?? DEFAULT_ARCHETYPE, p2.archetype ?? DEFAULT_ARCHETYPE);
         match.turn = startingSeat;
         match.pendingOutcome = null;
         match.roundEndsAt = Date.now() + ROUND_DURATION_MS;
         this.beginTurn(match);
-
-        for (const p of match.players) {
-            this.server.to(userRoom(p.userId)).emit("biro_round_start", { match: this.view(match, p.userId) });
-        }
     }
 
     // Open the aim phase for match.turn. The single timer fires at whichever

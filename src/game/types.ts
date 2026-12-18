@@ -37,7 +37,7 @@ export interface BiroPlayer {
 
 export interface BiroMatch {
     id: string;
-    source: "matchmaking" | "challenge";
+    source: "matchmaking" | "challenge" | "rematch";
     createdAt: number;
     status: "active" | "complete";
     phase: BiroPhase;
