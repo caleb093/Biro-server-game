@@ -95,6 +95,34 @@ class MatchManager {
         return this.matches.size;
     }
 
+    // Every live match as plain data, for the admin site. Read-only.
+    adminList() {
+        return [...this.matches.values()].map((m) => ({
+            matchId: m.id,
+            source: m.source,
+            phase: m.phase,
+            round: m.round,
+            scores: { ...m.scores },
+            turn: m.turn,
+            flicks: m.flicks,
+            startedAt: m.createdAt,
+            phaseEndsAt: m.phaseEndsAt,
+            roundEndsAt: m.roundEndsAt,
+            players: m.players.map((p) => ({
+                userId: p.userId,
+                username: p.username,
+                seat: p.seat,
+                archetype: p.archetype,
+                skin: p.skin,
+                trail: p.trail,
+                ready: p.ready,
+                connected: p.disconnectedAt === null,
+                reconnectBy: p.reconnectBy,
+                missedTurns: p.missedTurns,
+            })),
+        }));
+    }
+
     private playerOf(match: BiroMatch, userId: string): BiroPlayer | undefined {
         return match.players.find((p) => p.userId === userId);
     }
@@ -427,7 +455,7 @@ class MatchManager {
         void recordMatchResult({
             matchId: match.id,
             source: match.source,
-            players: match.players.map((p) => ({ userId: p.userId, username: p.username, seat: p.seat, archetype: p.archetype })),
+            players: match.players.map((p) => ({ userId: p.userId, username: p.username, seat: p.seat, archetype: p.archetype, skin: p.skin, trail: p.trail })),
             winnerUserId: winner?.userId ?? null,
             scores: { ...match.scores },
             rounds: match.round,

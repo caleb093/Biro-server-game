@@ -124,6 +124,15 @@ class Rematches {
         this.closeFor(userId, "offline");
     }
 
+    // Open offers, for the admin site. Read-only.
+    adminList() {
+        return [...this.byMatch.values()].map((o) => ({
+            matchId: o.matchId,
+            expiresAt: o.expiresAt,
+            players: o.sides.map((s) => ({ userId: s.userId, username: s.username, requested: s.requested })),
+        }));
+    }
+
     private start(offer: Offer) {
         this.forget(offer);
         const [a, b] = offer.sides;

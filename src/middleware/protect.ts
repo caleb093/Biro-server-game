@@ -10,8 +10,10 @@ declare global {
     }
 }
 
+export const BANNED_MESSAGE = "This account has been banned.";
+
 // Requires "Authorization: Bearer <token>". Attaches the user (without the
-// password hash) as req.user.
+// password hash) as req.user. Banned accounts get 403 { code: "BANNED" }.
 export const protect = async (req: Request, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
     if (!header?.startsWith("Bearer ")) {
@@ -30,6 +32,11 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
     const user = await User.findById(userId);
     if (!user) {
         res.status(401).json({ message: "User not found" });
+        return;
+    }
+
+    if (user.ban) {
+        res.status(403).json({ message: BANNED_MESSAGE, code: "BANNED" });
         return;
     }
 

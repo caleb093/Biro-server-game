@@ -8,6 +8,7 @@ import authRoutes from "./routes/authRoutes";
 import leaderboardRoutes from "./routes/leaderboardRoutes";
 import statsRoutes from "./routes/statsRoutes";
 import shopRoutes from "./routes/shopRoutes";
+import adminRoutes from "./routes/adminRoutes";
 import { notFound, errorHandler } from "./middleware/errorMiddleware";
 import { initSockets } from "./sockets";
 import { IO } from "./sockets/events";
@@ -17,7 +18,7 @@ const app = express();
 // req.ip the player's address (from X-Forwarded-For) so rate limits are per player.
 app.set("trust proxy", env.trustProxy);
 
-app.use(cors({ origin: env.clientOrigins }));
+app.use(cors({ origin: [...env.clientOrigins, ...env.adminOrigins] }));
 app.use(express.json({ limit: "10kb" }));
 
 app.get("/", (_req, res) => {
@@ -34,6 +35,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/shop", shopRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

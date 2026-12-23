@@ -38,3 +38,8 @@ export function isOnline(userId: string): boolean {
 export function onlineCount(): number {
     return socketsByUser.size;
 }
+
+/** Ids of everyone online (admin site). */
+export function onlineUserIds(): string[] {
+    return [...socketsByUser.keys()];
+}

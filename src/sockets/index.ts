@@ -5,12 +5,22 @@ import { isKicked, on, ok } from "./handler";
 import { verifyToken } from "../utils/auth";
 import User from "../models/userSchema";
 import { addSocket, removeSocket } from "../managers/presence";
+import { touchLastSeen } from "../services/lastSeen";
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { rematches } from "../managers/rematches";
 
+let server: IO | null = null;
+
+// Close every socket a user has open (e.g. they were just banned). Their
+// "disconnect" handlers run as usual: out of the queue, rematch offers closed, etc.
+export function disconnectUser(userId: string) {
+    server?.in(userRoom(userId)).disconnectSockets(true);
+}
+
 export const initSockets = (io: IO) => {
+    server = io;
     matchManager.init(io);
     challengeHolds.init(io);
     rematches.init(io); // after challengeHolds (see rematches.ts)
@@ -25,8 +35,9 @@ export const initSockets = (io: IO) => {
             const { id } = verifyToken(token);
             // Recently kicked for flooding: refuse before touching the database.
             if (isKicked(id)) return next(new Error("RATE_LIMITED"));
-            const user = await User.findById(id).select("username").lean();
+            const user = await User.findById(id).select("username ban").lean();
             if (!user) return next(new Error("USER_NOT_FOUND"));
+            if (user.ban) return next(new Error("BANNED"));
 
             socket.data.user = { id: user._id.toString(), username: user.username };
             next();
@@ -42,7 +53,10 @@ export const initSockets = (io: IO) => {
         // a user regardless of how many tabs/sockets they have open.
         socket.join(userRoom(userId));
         const cameOnline = addSocket(userId, socket.id);
-        if (cameOnline) console.log(`🔌 ${username} online`);
+        if (cameOnline) {
+            console.log(`🔌 ${username} online`);
+            touchLastSeen(userId);
+        }
 
         // Back into a live match? Rejoin its room and get a snapshot (biro_resume).
         matchManager.handleConnect(socket, userId);
@@ -62,6 +76,7 @@ export const initSockets = (io: IO) => {
             if (!wentOffline) return; // another tab/socket is still connected
 
             console.log(`❌ ${username} offline`);
+            touchLastSeen(userId);
             matchmaker.leave(userId);
             matchManager.handleDisconnect(userId);
             challengeHolds.handleOffline(userId);

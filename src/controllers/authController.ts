@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import User, { EMAIL_REGEX, USERNAME_REGEX, toPublicUser } from "../models/userSchema";
 import { Limiter, tooManyRequests } from "../middleware/rateLimit";
 import { DUMMY_PASSWORD_HASH, hashPassword, signToken, verifyPassword } from "../utils/auth";
+import { BANNED_MESSAGE } from "../middleware/protect";
 
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
@@ -107,6 +108,10 @@ export const login = async (req: Request, res: Response) => {
     // The account-wide count isn't reset: a correct login shouldn't hand someone
     // guessing elsewhere a fresh 50 tries.
     failedFromIp.reset(accountIpKey);
+    if (user.ban) {
+        res.status(403).json({ message: BANNED_MESSAGE, code: "BANNED" });
+        return;
+    }
     res.json({ token: signToken(user._id.toString()), user: toPublicUser(user) });
 };
 

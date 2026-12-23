@@ -7,7 +7,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "backfill:ratings": "tsx src/scripts/backfill-ratings.ts"
+    "backfill:ratings": "tsx src/scripts/backfill-ratings.ts",
+    "admin": "tsx src/scripts/admin.ts"
   },
   "keywords": [],
   "author": "",

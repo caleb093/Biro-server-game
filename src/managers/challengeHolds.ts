@@ -74,6 +74,16 @@ class ChallengeHolds {
         if (hold) this.forget(hold);
     }
 
+    // Held challenges, for the admin site. Read-only.
+    adminList() {
+        return [...this.byId.values()].map((h) => ({
+            challengeId: h.challengeId,
+            challenger: { userId: h.challenger.userId, username: h.challenger.username },
+            challengee: { userId: h.challengee.userId, username: h.challengee.username },
+            startsAt: h.startsAt, // null = waiting for the challenger's match to end
+        }));
+    }
+
     // Called when a user's last socket goes away.
     handleOffline(userId: string) {
         const asChallengee = this.byChallengee.get(userId);

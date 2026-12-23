@@ -78,6 +78,20 @@ class Matchmaker {
         return this.queue.size + this.loading.size;
     }
 
+    // Who's searching, longest wait first, for the admin site. Read-only.
+    adminList(now = Date.now()) {
+        return {
+            searching: [...this.queue.values()].map((s) => ({
+                userId: s.userId,
+                username: s.username,
+                rating: Math.round(s.rating),
+                waitedMs: now - s.queuedAt,
+                range: searchRange(now - s.queuedAt), // Infinity → null in JSON = anyone
+            })),
+            loading: this.loading.size, // asked to search, rating still being read
+        };
+    }
+
     private async ratingFor(userId: string): Promise<number> {
         try {
             const user = await User.findById(userId).select({ rating: 1 }).lean();

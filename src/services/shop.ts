@@ -4,6 +4,7 @@ import { BIRO_PRICES, isFreeBiro, ownsBiro, skinPrice, trailPrice } from "../gam
 import { SKINS, SkinId } from "../game/skins";
 import { TrailId } from "../game/trails";
 import { Loadout } from "../game/types";
+import { logPurchase } from "./coinHistory";
 
 // Buying biros, skins and trails with coins, and checking who owns what. Ownership is
 // enforced on the server (picking a biro online, sending a challenge), so editing
@@ -24,7 +25,10 @@ export async function buyBiro(userId: string, id: ArchetypeId): Promise<BuyResul
         { $inc: { coins: -price }, $push: { ownedBiros: id } },
         { returnDocument: "after", projection: { coins: 1, ownedBiros: 1 } }
     ).lean();
-    if (updated) return { ok: true, coins: updated.coins, ownedBiros: updated.ownedBiros };
+    if (updated) {
+        void logPurchase(userId, "biro", id, price, updated.coins);
+        return { ok: true, coins: updated.coins, ownedBiros: updated.ownedBiros };
+    }
 
     // Didn't go through — find out why.
     const user = await User.findById(userId).select({ coins: 1, ownedBiros: 1 }).lean();
@@ -49,7 +53,10 @@ export async function buySkin(userId: string, id: SkinId): Promise<SkinBuyResult
         { $inc: { coins: -price }, $push: { ownedSkins: id } },
         { returnDocument: "after", projection: { coins: 1, ownedSkins: 1 } }
     ).lean();
-    if (updated) return { ok: true, coins: updated.coins, ownedSkins: updated.ownedSkins };
+    if (updated) {
+        void logPurchase(userId, "skin", id, price, updated.coins);
+        return { ok: true, coins: updated.coins, ownedSkins: updated.ownedSkins };
+    }
 
     const user = await User.findById(userId).select({ coins: 1, ownedBiros: 1, ownedSkins: 1 }).lean();
     if (!user) return { ok: false, error: "USER_NOT_FOUND" };
@@ -72,7 +79,10 @@ export async function buyTrail(userId: string, id: TrailId): Promise<TrailBuyRes
         { $inc: { coins: -price }, $push: { ownedTrails: id } },
         { returnDocument: "after", projection: { coins: 1, ownedTrails: 1 } }
     ).lean();
-    if (updated) return { ok: true, coins: updated.coins, ownedTrails: updated.ownedTrails };
+    if (updated) {
+        void logPurchase(userId, "trail", id, price, updated.coins);
+        return { ok: true, coins: updated.coins, ownedTrails: updated.ownedTrails };
+    }
 
     const user = await User.findById(userId).select({ coins: 1, ownedTrails: 1 }).lean();
     if (!user) return { ok: false, error: "USER_NOT_FOUND" };

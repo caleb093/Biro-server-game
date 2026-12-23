@@ -36,9 +36,28 @@ export function signToken(userId: string): string {
     });
 }
 
-// Throws if the token is invalid or expired.
+// Throws if the token is invalid or expired. Admin tokens are refused: they're for
+// the admin site only.
 export function verifyToken(token: string): TokenPayload {
     const decoded = jwt.verify(token, env.jwtSecret);
+    if (typeof decoded !== "object" || typeof decoded.id !== "string") throw new Error("Malformed token");
+    if (decoded.aud !== undefined) throw new Error("Not a player token");
+    return { id: decoded.id };
+}
+
+// Admin site sessions. Marked with an audience, so a player token can't be used on
+// the admin API (and an admin token isn't a player token).
+const ADMIN_AUDIENCE = "admin";
+
+export function signAdminToken(adminId: string): string {
+    return jwt.sign({ id: adminId } satisfies TokenPayload, env.jwtSecret, {
+        audience: ADMIN_AUDIENCE,
+        expiresIn: env.adminJwtExpiresIn as SignOptions["expiresIn"],
+    });
+}
+
+export function verifyAdminToken(token: string): TokenPayload {
+    const decoded = jwt.verify(token, env.jwtSecret, { audience: ADMIN_AUDIENCE });
     if (typeof decoded !== "object" || typeof decoded.id !== "string") throw new Error("Malformed token");
     return { id: decoded.id };
 }

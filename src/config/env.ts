@@ -20,6 +20,8 @@ export const env = {
     mongoUri: required("MONGO_URI", "mongodb://127.0.0.1:27017/birogame"),
     jwtSecret: required("JWT_SECRET", "dev-only-insecure-secret"),
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
+    // Admin sessions are short: the admin site asks for the email + password again after this.
+    adminJwtExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN || "12h",
     // How many proxies sit in front of the server. Express needs it to read the
     // player's real IP for rate limiting; 0 = none (local development).
     // Render is 3 (Cloudflare → Render edge → Render load balancer), verified via
@@ -32,4 +34,9 @@ export const env = {
         ...(process.env.CLIENT_ORIGIN || "http://localhost:3000").split(",").map((o) => o.trim()),
         ...(isProduction ? [] : [LAN_ORIGIN]),
     ] as (string | RegExp)[],
+    // Comma-separated origins of the admin site (REST only; it doesn't use sockets).
+    adminOrigins: (process.env.ADMIN_ORIGIN || (isProduction ? "" : "http://localhost:3001"))
+        .split(",")
+        .map((o) => o.trim())
+        .filter(Boolean),
 };

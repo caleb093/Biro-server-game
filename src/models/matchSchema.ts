@@ -1,14 +1,17 @@
 import mongoose, { Schema, Types } from "mongoose";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
+import { SKIN_IDS, SkinId } from "../game/skins";
+import { TRAIL_IDS, TrailId } from "../game/trails";
 
 // Record of a finished online match. Live matches are held in memory by the
 // match manager; only the final result is written here.
 
 export type MatchEndReason = "normal" | "forfeit" | "disconnect" | "afk" | "abandoned";
 
-// A player's rating as the match ended, before it counted. Saved with the match so
-// a retried result write rates both players against the same opponent numbers.
-export interface IRatingBefore {
+// A player's rating at one moment. `ratingBefore`: as the match ended, before it
+// counted (saved first, so a retried result write rates both players against the
+// same opponent numbers). `ratingAfter`: once it counted.
+export interface IRatingSnapshot {
     value: number;
     rd: number;
     vol: number;
@@ -20,7 +23,10 @@ export interface IMatchPlayer {
     username: string;
     seat: 1 | 2;
     archetype: ArchetypeId | null;
-    ratingBefore?: IRatingBefore; // absent on abandoned (unrated) matches and on matches from before ratings
+    skin?: SkinId | null;            // null = default look; absent on matches from before it was saved
+    trail?: TrailId | null;          // null = no trail; likewise
+    ratingBefore?: IRatingSnapshot;  // absent on abandoned (unrated) matches and on matches from before ratings
+    ratingAfter?: IRatingSnapshot;   // likewise, and on matches from before it was saved
 }
 
 export interface IMatch {
@@ -35,7 +41,7 @@ export interface IMatch {
     endedAt: Date;
 }
 
-const ratingBeforeSchema = new Schema<IRatingBefore>(
+const ratingSnapshotSchema = new Schema<IRatingSnapshot>(
     {
         value: { type: Number, required: true },
         rd: { type: Number, required: true },
@@ -51,7 +57,10 @@ const matchPlayerSchema = new Schema<IMatchPlayer>(
         username: { type: String, required: true },
         seat: { type: Number, enum: [1, 2], required: true },
         archetype: { type: String, enum: [...ARCHETYPE_IDS, null], default: null },
-        ratingBefore: { type: ratingBeforeSchema, default: undefined },
+        skin: { type: String, enum: [...SKIN_IDS, null], default: undefined },
+        trail: { type: String, enum: [...TRAIL_IDS, null], default: undefined },
+        ratingBefore: { type: ratingSnapshotSchema, default: undefined },
+        ratingAfter: { type: ratingSnapshotSchema, default: undefined },
     },
     { _id: false }
 );

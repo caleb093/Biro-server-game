@@ -1,4 +1,4 @@
-import mongoose, { Schema, HydratedDocument } from "mongoose";
+import mongoose, { Schema, HydratedDocument, Types } from "mongoose";
 import { NEW_PLAYER_RATING, PlayerRating, RANKED_MIN_GAMES } from "../game/rating";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
 import { SKIN_IDS, SkinId } from "../game/skins";
@@ -16,6 +16,14 @@ export interface IUserStats {
 // script) — read it with ratingOf().
 export type IUserRating = PlayerRating;
 
+// Set while an account is banned: it can't log in, use the API or connect, and is
+// off the leaderboard. Lifted by an admin (unban), which clears it.
+export interface IUserBan {
+    at: Date;
+    reason: string;
+    by: Types.ObjectId; // the admin who banned them (models/adminSchema.ts)
+}
+
 export interface IUser {
     username: string;       // display casing, as the player typed it
     usernameLower: string;  // unique key — usernames are case-insensitive
@@ -29,6 +37,8 @@ export interface IUser {
     ownedTrails: TrailId[];
     bonusDay: string | null;   // "YYYY-MM-DD" of the last first-win-of-the-day bonus
     appliedMatchIds: string[]; // last few match ids already counted in stats + rating (makes result writes retry-safe)
+    lastSeenAt: Date | null;   // last time they came online or went offline (had the game open); null = not since this was added
+    ban: IUserBan | null;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -76,6 +86,15 @@ export function ratingOf(user: { rating?: Partial<IUserRating> | null }): IUserR
     };
 }
 
+const banSchema = new Schema<IUserBan>(
+    {
+        at: { type: Date, required: true },
+        reason: { type: String, required: true, maxlength: 200 },
+        by: { type: Schema.Types.ObjectId, ref: "Admin", required: true },
+    },
+    { _id: false }
+);
+
 const userSchema = new Schema<IUser>(
     {
         username: { type: String, required: true, trim: true, match: USERNAME_REGEX },
@@ -90,6 +109,8 @@ const userSchema = new Schema<IUser>(
         ownedTrails: { type: [{ type: String, enum: TRAIL_IDS }], default: [] },
         bonusDay: { type: String, default: null },
         appliedMatchIds: { type: [String], select: false, default: undefined },
+        lastSeenAt: { type: Date, default: null },
+        ban: { type: banSchema, default: null },
     },
     { timestamps: true }
 );
@@ -102,6 +123,14 @@ const userSchema = new Schema<IUser>(
 export const RANKED = { "rating.games": { $gte: RANKED_MIN_GAMES } };
 export const LEADERBOARD_SORT = { "rating.value": -1, _id: 1 } as const;
 userSchema.index(LEADERBOARD_SORT, { name: "leaderboard_rating", partialFilterExpression: RANKED });
+
+// Admin: who's been around lately ("active in the last 7 days"), newest first.
+userSchema.index({ lastSeenAt: -1 }, { name: "last_seen" });
+
+// Admin: banned accounts, most recent first. Partial — only banned accounts are in it.
+// Queries must include { "ban.at": { $exists: true } } to use it.
+export const BANNED = { "ban.at": { $exists: true } };
+userSchema.index({ "ban.at": -1 }, { name: "banned", partialFilterExpression: BANNED });
 
 // One account per email, so a password reset always finds exactly one account.
 // Partial — accounts without an email don't take part, however many there are.

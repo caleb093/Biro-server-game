@@ -1,9 +1,13 @@
-import { Match, IMatch, IRatingBefore } from "../models/matchSchema";
+import { Match, IMatch, IRatingSnapshot } from "../models/matchSchema";
 import User, { IUserRating, ratingOf } from "../models/userSchema";
 import { ArchetypeId } from "../game/archetypes";
+import { SkinId } from "../game/skins";
+import { TrailId } from "../game/trails";
 import { RANKED_MIN_GAMES, rateMatch } from "../game/rating";
 import { bonusDay, coinsForMatch } from "../game/economy";
 import { invalidateLeaderboard } from "./leaderboard";
+import { logMatchCoins } from "./coinHistory";
+import { bestEffort } from "../utils/bestEffort";
 
 // Writes a finished match: the history record + both players' stats, ratings
 // and coins (the leaderboard reads stats + ratings). Retried with backoff so a
@@ -21,11 +25,15 @@ import { invalidateLeaderboard } from "./leaderboard";
 // and only written if it hasn't changed since the read (games count as a
 // version), so two results landing at once can't overwrite each other.
 // Abandoned matches (both players gone) aren't counted at all.
+//
+// Once a player is updated, two history writes follow, outside the retry: their
+// rating after (on the Match record) and the coins they got (coin history). They
+// retry on their own and never fail the result (utils/bestEffort.ts).
 
 export interface MatchResult {
     matchId: string;
     source: IMatch["source"];
-    players: { userId: string; username: string; seat: 1 | 2; archetype: ArchetypeId | null }[];
+    players: { userId: string; username: string; seat: 1 | 2; archetype: ArchetypeId | null; skin: SkinId | null; trail: TrailId | null }[];
     winnerUserId: string | null; // null = draw
     scores: { p1: number; p2: number };
     rounds: number;
@@ -65,7 +73,7 @@ export async function recordMatchResult(result: MatchResult): Promise<MatchRewar
     }
 }
 
-const snapshotOf = (r: IUserRating): IRatingBefore => ({ value: r.value, rd: r.rd, vol: r.vol, ratedAt: r.ratedAt });
+const snapshotOf = (r: IUserRating): IRatingSnapshot => ({ value: r.value, rd: r.rd, vol: r.vol, ratedAt: r.ratedAt });
 
 async function writeResult(r: MatchResult): Promise<MatchRewards[]> {
     const rated = r.endReason !== "abandoned";
@@ -88,6 +96,8 @@ async function writeResult(r: MatchResult): Promise<MatchRewards[]> {
                 username: p.username,
                 seat: p.seat,
                 archetype: p.archetype,
+                skin: p.skin,
+                trail: p.trail,
                 ratingBefore: rated ? opponentRating.get(p.userId) : undefined,
             })),
             winner: r.winnerUserId,
@@ -145,6 +155,11 @@ async function writeResult(r: MatchResult): Promise<MatchRewards[]> {
             { returnDocument: "after", projection: { coins: 1 } }
         ).lean();
         if (!updated) throw new Error(`${p.username}'s rating changed while saving`); // retry re-reads it
+
+        void bestEffort(`rating after for ${p.username} in ${r.matchId}`, () =>
+            Match.updateOne({ matchId: r.matchId, "players.user": p.userId }, { $set: { "players.$.ratingAfter": snapshotOf(after) } })
+        );
+        void logMatchCoins(p.userId, r.matchId, coins.earned, coins.bonus, updated.coins);
 
         rewards.push({
             userId: p.userId,

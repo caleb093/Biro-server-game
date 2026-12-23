@@ -34,7 +34,10 @@ export interface LeaderboardPage {
     generatedAt: string;  // when this page was read from the database
 }
 
-const ON_BOARD = RANKED;
+// Banned players are left off. That condition isn't in the index, so counts read
+// the ranked players' documents instead of only the index; fine for thousands of
+// ranked players (and the top pages are cached).
+const ON_BOARD = { ...RANKED, ban: null };
 
 // Number of ranked players with a strictly higher rating. Uses the leaderboard index.
 const countAhead = (rating: number) => User.countDocuments({ ...ON_BOARD, "rating.value": { $gt: rating } });
