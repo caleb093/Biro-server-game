@@ -9,6 +9,7 @@ import leaderboardRoutes from "./routes/leaderboardRoutes";
 import statsRoutes from "./routes/statsRoutes";
 import shopRoutes from "./routes/shopRoutes";
 import adminRoutes from "./routes/adminRoutes";
+import beatDevRoutes from "./routes/beatDevRoutes";
 import { notFound, errorHandler } from "./middleware/errorMiddleware";
 import { initSockets } from "./sockets";
 import { IO } from "./sockets/events";
@@ -35,6 +36,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/shop", shopRoutes);
+app.use("/api/beatdev", beatDevRoutes);
 app.use("/api/admin", adminRoutes);
 
 app.use(notFound);

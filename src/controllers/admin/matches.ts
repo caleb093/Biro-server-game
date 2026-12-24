@@ -6,7 +6,7 @@ import { findUserId, pageOf, pageSize, queryBefore, queryString } from "./params
 
 // Finished matches (the matches collection). Live ones are GET /api/admin/live.
 
-const SOURCES: IMatch["source"][] = ["matchmaking", "challenge", "rematch"];
+const SOURCES: IMatch["source"][] = ["matchmaking", "challenge", "rematch", "beatdev"];
 const END_REASONS: MatchEndReason[] = ["normal", "forfeit", "disconnect", "afk", "abandoned"];
 
 type MatchDoc = IMatch & { _id: Types.ObjectId };

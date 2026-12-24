@@ -4,6 +4,7 @@ import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { rematches } from "../managers/rematches";
+import { beatDev } from "../managers/beatDev";
 import { isArchetypeId } from "../game/archetypes";
 import { checkLoadout } from "../services/shop";
 import { isSkinId } from "../game/skins";
@@ -19,6 +20,9 @@ export const registerBiroHandlers = (socket: GameSocket) => {
     on(socket, "biro_find_match", async () => {
         // Waiting on (or for) a held challenge — that match starts on its own.
         if (challengeHolds.isReserved(userId)) return fail("WAITING_FOR_CHALLENGE");
+        // In the Beat the Dev queue (or hosting it).
+        const busy = beatDev.busyReason(userId);
+        if (busy) return fail(busy);
         rematches.leave(userId); // a new opponent instead of a rematch
         const r = await matchmaker.join({ userId, username });
         if (!r.ok) return fail(r.error);

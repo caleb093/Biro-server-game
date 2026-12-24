@@ -63,6 +63,7 @@ class Rematches {
         // Played to the end (or an idle loss) only: after a forfeit or a disconnect
         // someone has already left.
         if (match.endReason !== "normal" && match.endReason !== "afk") return;
+        if (match.source === "beatdev") return; // one go each
         const [p1, p2] = match.players;
         if (!p1.archetype || !p2.archetype) return;
         for (const p of match.players) {

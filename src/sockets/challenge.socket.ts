@@ -9,6 +9,7 @@ import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { rematches } from "../managers/rematches";
+import { beatDev } from "../managers/beatDev";
 import { checkLoadout } from "../services/shop";
 import { isSkinId } from "../game/skins";
 import { isTrailId } from "../game/trails";
@@ -143,8 +144,10 @@ export const registerChallengeHandlers = (io: IO, socket: GameSocket) => {
         const blocker = () =>
             matchManager.isInMatch(userId) ? "ALREADY_IN_MATCH"
             : challengeHolds.isReserved(userId) ? "ALREADY_WAITING"
+            : beatDev.busyReason(userId) ? beatDev.busyReason(userId)!
             : !isOnline(challengerId) ? "CHALLENGER_OFFLINE"
-            : challengeHolds.isReserved(challengerId) ? "CHALLENGER_BUSY"
+            // Waiting for Beat the Dev, or hosting it (no hold: the Dev's next match is someone else's).
+            : challengeHolds.isReserved(challengerId) || beatDev.busyReason(challengerId) ? "CHALLENGER_BUSY"
             : matchManager.isInMatch(challengerId) ? "CHALLENGER_IN_MATCH"
             : null;
 

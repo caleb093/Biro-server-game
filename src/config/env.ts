@@ -39,4 +39,8 @@ export const env = {
         .split(",")
         .map((o) => o.trim())
         .filter(Boolean),
+    // Flutterwave secret key (v3), for checking Beat the Dev bank accounts
+    // (services/flutterwave.ts). Without it, development uses made-up test banks and
+    // names; production refuses to check accounts.
+    flwSecretKey: process.env.FLW_SECRET_KEY || "",
 };

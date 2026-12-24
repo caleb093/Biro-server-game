@@ -130,14 +130,15 @@ export const dailyStats = async (req: Request, res: Response) => {
 
 // GET /api/admin/stats/loadouts?days=30   (1–365; 0 = all time)
 // Which biros, skins and trails get played, and how each biro does — for balancing.
-// Abandoned matches are left out. A forfeit or disconnect counts as a win/loss.
+// Abandoned and Beat the Dev matches are left out. A forfeit or disconnect counts as a win/loss.
 // → { matches, biros: [{ id, picks, pickRate, wins, losses, draws, winRate }],
 //     skins: [{ id, picks }], trails: [{ id, picks }], looksRecorded }
 //   pickRate = share of player-matches with a biro; winRate = wins / picks (null if never picked).
 //   looksRecorded = player-matches with skin/trail saved (older matches lack them).
 export const loadoutStats = async (req: Request, res: Response) => {
     const days = queryInt(req, "days", 0, 365, 30);
-    const match: Record<string, unknown> = { endReason: { $ne: "abandoned" } };
+    // Beat the Dev is left out: the Dev's own picks would show up in every one of those matches.
+    const match: Record<string, unknown> = { endReason: { $ne: "abandoned" }, source: { $ne: "beatdev" } };
     if (days > 0) Object.assign(match, endedSince(new Date(startOfDay(Date.now()).getTime() - (days - 1) * DAY_MS)));
 
     type Group = { _id: string | null; picks: number; wins?: number; draws?: number };

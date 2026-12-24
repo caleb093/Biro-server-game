@@ -69,6 +69,17 @@ Every other endpoint needs `Authorization: Bearer <token>`.
 | `GET /matches/:matchId` | One finished match |
 | `GET /coins` | Coin history (cursor) |
 | `GET /audit` | Admin action log (cursor) |
+| `DELETE /users/:ref/payout-account` | Clear a player's bank account |
+| `GET /beatdev` | Beat the Dev: status, queue, pending payouts |
+| `POST /beatdev/start` | Turn it on |
+| `POST /beatdev/reopen` | Open again (new batch) |
+| `POST /beatdev/close` | No new players; the queue still plays |
+| `POST /beatdev/end` | Turn it off now |
+| `POST /beatdev/dev` | Set the Dev's game account |
+| `DELETE /beatdev/queue/:userId` | Remove someone from the queue |
+| `POST /beatdev/reset` | Let everyone, or one player, play again |
+| `GET /beatdev/plays` | Matches against the Dev (cursor) |
+| `POST /beatdev/plays/:id/paid` | Mark a prize paid |
 
 ### `GET /dashboard`
 
@@ -170,6 +181,8 @@ Returns `{ user }`: the row above, plus:
 - `bonusDay`;
 - `ban` (`{ at, reason, by: { id, email } }` or `null`);
 - `liveMatchId`;
+- `payoutAccount` (`{ bankCode, bankName, accountNumber, accountName, verifiedAt }` or `null`): where Beat the Dev prizes go;
+- `beatDevEligible`: whether they still have their Beat the Dev go;
 - `updatedAt`.
 
 For their match history use `GET /matches?user=:ref`; for their coins, `GET /coins?user=:ref`.
@@ -180,7 +193,7 @@ For their match history use `GET /matches?user=:ref`; for their coins, `GET /coi
 
 When a player is banned, straight away:
 - their live match is forfeited, so the opponent wins and it's rated as usual;
-- they're taken out of the matchmaking queue;
+- they're taken out of the matchmaking queue and the Beat the Dev queue;
 - their sockets are closed, which also ends rematch offers and held challenges;
 - their pending challenges are deleted.
 
@@ -207,7 +220,7 @@ Returns `{ user }`. `409 NOT_BANNED` if they aren't banned.
 
 ### `GET /matches?user=&source=&endReason=&before=&limit=`
 
-- `source`: `matchmaking` / `challenge` / `rematch`.
+- `source`: `matchmaking` / `challenge` / `rematch` / `beatdev`. Beat the Dev matches are unrated: `result` is set, but ratings and coins are `null`.
 - `endReason`: `normal` / `forfeit` / `disconnect` / `afk` / `abandoned`.
 
 Returns `{ matches, nextCursor }`. Each match:
@@ -238,7 +251,7 @@ Returns `{ match }`: the same fields, plus for each player:
 
 ### `GET /audit?admin=&target=&action=&before=&limit=`
 
-`admin`: id or email. `action`: `signup` / `login` / `ban` / `unban` / `coins`. Returns `{ entries, nextCursor }`. Each entry:
+`admin`: id or email. `action`: `signup` / `login` / `ban` / `unban` / `coins`, or a Beat the Dev action (below). Returns `{ entries, nextCursor }`. Each entry:
 
 ```jsonc
 { "id", "admin": { "id", "email" }, "action", "target": { "id", "username" } | null, "details", "ip", "createdAt" }
@@ -247,7 +260,96 @@ Returns `{ match }`: the same fields, plus for each player:
 `details` by action:
 - `ban`: `{ reason, forfeitedMatchId }`;
 - `unban`: `{ reason }` or `null`;
-- `coins`: `{ amount, balance, note }`.
+- `coins`: `{ amount, balance, note }`;
+- `beatdev_on` / `beatdev_reopen`: `{ slots, prize }`;
+- `beatdev_close`: `{ waiting }`;
+- `beatdev_off`: `{ removed }`;
+- `beatdev_dev`: none (the target is the Dev's account);
+- `beatdev_remove`: none (the target is who was removed);
+- `beatdev_reset`: `{ reset, everyone }` (target set when it was one player);
+- `beatdev_paid`: `{ amount, reference, playId }`;
+- `bank_clear`: `{ bankName, last4, accountName }`.
+
+### `DELETE /users/:ref/payout-account`
+
+Clears their saved bank account so they can add another. Past plays keep the account they used, and that account still can't have a second go. Returns `{ cleared: true }`; `409 NO_ACCOUNT` if there's none.
+
+## Beat the Dev
+
+How it works: `beat-the-dev.md`.
+
+### `GET /beatdev`
+
+Returns `{ beatDev }`:
+
+```jsonc
+{ "status": "off" | "live" | "closing", "slots", "prize", "used", "played", "batchStartedAt",
+  "dev": { "userId", "username", "online" } | null,
+  "queue": [{ "userId", "username", "joinedAt", "online", "called", "account": { "bankName", "accountName", "last4" } }],
+  "calling": { "userId", "username", "until" } | null,
+  "playing": { "matchId", "userId", "username", "startedAt" } | null,
+  "avgMatchMs", "pendingPayouts": { "count", "amount" } }
+```
+
+- `used` is the slots taken: waiting + playing + played this batch.
+- `played` is matches started this batch, not counting void ones.
+- Times are epoch ms, except `batchStartedAt`.
+
+### `POST /beatdev/start` `{ slots, prize }` and `POST /beatdev/reopen` `{ slots, prize }`
+
+- `slots`: 1–500.
+- `prize`: whole naira, 1–10,000,000.
+- Start needs the Dev's account set (`409 NO_DEV_ACCOUNT`) and Beat the Dev off (`409 ALREADY_ON`).
+- Reopen starts a new batch while it's on (`409 NOT_ON`).
+- Both return `{ beatDev }`.
+
+### `POST /beatdev/close` and `POST /beatdev/end`
+
+- Close stops new players. The queue still gets played, then it switches off by itself. `409 NOT_LIVE` if it isn't taking players.
+- End switches off now and sends everyone waiting away, and they keep their go. Returns `{ beatDev, removed }`. `409 NOT_ON`.
+
+### `POST /beatdev/dev` `{ user }`
+
+`user` is a player id or username. Errors:
+- `404 USER_NOT_FOUND`;
+- `409 BANNED`;
+- `409 DEV_BUSY` while the Dev is calling or playing someone.
+
+If the new Dev is in the queue, they're removed from it.
+
+### `DELETE /beatdev/queue/:userId`
+
+Frees their slot; they keep their go. Errors: `404 NOT_IN_QUEUE`, `409 ALREADY_IN_MATCH`.
+
+### `POST /beatdev/reset` `{ user? }`
+
+- Without `user`, everyone may play again.
+- With `user` (id or username), just that player may.
+- A match in progress still counts.
+- Returns `{ reset }`, the number of plays that stopped counting.
+
+### `GET /beatdev/plays?user=&result=&payout=&before=&limit=`
+
+- `result`: `playing` / `win` / `loss` / `draw` / `void`.
+- `payout`: `pending` / `paid`, which means wins only.
+
+Returns `{ plays, nextCursor }`, newest first. Each play:
+
+```jsonc
+{ "id", "user": { "id", "username" }, "bank": { "bankCode", "bankName", "accountNumber", "accountName" },
+  "prize", "matchId", "result", "endReason", "scores": { "player", "dev" } | null, "counts", "resetAt",
+  "payout": { "amount", "status", "reference", "paidAt", "paidBy": { "id", "email" } | null } | null,
+  "startedAt", "endedAt" }
+```
+
+`counts: false` means it no longer uses up their go: it was void, or it was reset.
+
+### `POST /beatdev/plays/:id/paid` `{ reference }`
+
+`reference` is the transfer reference, 2–100 characters. Returns `{ play }`. Errors:
+- `404 PLAY_NOT_FOUND`;
+- `409 NOT_A_WIN`;
+- `409 ALREADY_PAID`.
 
 ## Notes
 
@@ -257,5 +359,5 @@ Returns `{ match }`: the same fields, plus for each player:
   - suspensions with an end date (bans last until lifted);
   - flags and notes on players;
   - ending a stuck live match;
-  - tournaments, Beat the Dev, payouts.
+  - tournaments.
 - **Game client:** it doesn't show a ban message yet. Login shows the `message`, but a banned player who is already signed in just gets failing requests and a refused socket (`BANNED`).

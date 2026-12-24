@@ -9,6 +9,7 @@ import { isOnline, onlineUserIds } from "../../managers/presence";
 import { matchManager } from "../../managers/matchManager";
 import { matchmaker } from "../../managers/matchmaker";
 import { adminEmailsFor, findUserId, isObjectId, queryInt, queryString } from "./params";
+import { beatDevProfile } from "./beatDev";
 
 type UserLike = Pick<IUser, "username" | "stats" | "coins" | "createdAt" | "lastSeenAt" | "ban"> & {
     _id: Types.ObjectId;
@@ -92,9 +93,10 @@ async function userProfile(userId: Types.ObjectId | string) {
     const u = await User.findById(userId).select(`${ROW_FIELDS} +email ownedBiros ownedSkins ownedTrails bonusDay updatedAt`).lean();
     if (!u) return null;
     const rating = ratingOf(u);
-    const [standing, emails] = await Promise.all([
+    const [standing, emails, btd] = await Promise.all([
         u.ban ? null : getPlayerStanding(u),
         adminEmailsFor([u.ban?.by]),
+        beatDevProfile(u._id.toString()),
     ]);
     const id = u._id.toString();
     return {
@@ -109,6 +111,7 @@ async function userProfile(userId: Types.ObjectId | string) {
         bonusDay: u.bonusDay ?? null,
         ban: u.ban ? { at: u.ban.at, reason: u.ban.reason, by: { id: u.ban.by.toString(), email: emails.get(u.ban.by.toString()) ?? null } } : null,
         liveMatchId: matchManager.getMatchForUser(id)?.id ?? null,
+        ...btd, // payoutAccount, beatDevEligible
         updatedAt: u.updatedAt,
     };
 }

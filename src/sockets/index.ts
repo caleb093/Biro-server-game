@@ -1,6 +1,7 @@
 import { IO, GameSocket, userRoom } from "./events";
 import { registerBiroHandlers } from "./biro.socket";
 import { registerChallengeHandlers } from "./challenge.socket";
+import { registerBeatDevHandlers } from "./beatdev.socket";
 import { isKicked, on, ok } from "./handler";
 import { verifyToken } from "../utils/auth";
 import User from "../models/userSchema";
@@ -10,6 +11,7 @@ import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
 import { challengeHolds } from "../managers/challengeHolds";
 import { rematches } from "../managers/rematches";
+import { beatDev } from "../managers/beatDev";
 
 let server: IO | null = null;
 
@@ -24,6 +26,7 @@ export const initSockets = (io: IO) => {
     matchManager.init(io);
     challengeHolds.init(io);
     rematches.init(io); // after challengeHolds (see rematches.ts)
+    beatDev.init(io);
 
     // Authenticate every connection with the same JWT the REST API issues:
     //   io(URL, { auth: { token } })
@@ -60,6 +63,8 @@ export const initSockets = (io: IO) => {
 
         // Back into a live match? Rejoin its room and get a snapshot (biro_resume).
         matchManager.handleConnect(socket, userId);
+        // Beat the Dev: the banner, and their place if they're in it.
+        beatDev.handleConnect(socket, userId);
 
         // Server timestamps (phaseEndsAt etc.) are server-clock epoch ms; clients
         // use serverTime from this to correct for their own clock offset.
@@ -70,6 +75,7 @@ export const initSockets = (io: IO) => {
         });
         registerBiroHandlers(socket);
         registerChallengeHandlers(io, socket);
+        registerBeatDevHandlers(socket);
 
         socket.on("disconnect", () => {
             const wentOffline = removeSocket(userId, socket.id);
@@ -81,6 +87,7 @@ export const initSockets = (io: IO) => {
             matchManager.handleDisconnect(userId);
             challengeHolds.handleOffline(userId);
             rematches.handleOffline(userId);
+            beatDev.handleOffline(userId);
         });
     });
 };

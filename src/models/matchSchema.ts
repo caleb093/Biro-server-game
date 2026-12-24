@@ -2,6 +2,7 @@ import mongoose, { Schema, Types } from "mongoose";
 import { ARCHETYPE_IDS, ArchetypeId } from "../game/archetypes";
 import { SKIN_IDS, SkinId } from "../game/skins";
 import { TRAIL_IDS, TrailId } from "../game/trails";
+import type { MatchSource } from "../game/types";
 
 // Record of a finished online match. Live matches are held in memory by the
 // match manager; only the final result is written here.
@@ -31,7 +32,7 @@ export interface IMatchPlayer {
 
 export interface IMatch {
     matchId: string;
-    source: "matchmaking" | "challenge" | "rematch";
+    source: MatchSource;
     players: IMatchPlayer[];
     winner: Types.ObjectId | null; // null = draw
     scores: { p1: number; p2: number };
@@ -67,7 +68,7 @@ const matchPlayerSchema = new Schema<IMatchPlayer>(
 
 const matchSchema = new Schema<IMatch>({
     matchId: { type: String, required: true, unique: true },
-    source: { type: String, enum: ["matchmaking", "challenge", "rematch"], required: true },
+    source: { type: String, enum: ["matchmaking", "challenge", "rematch", "beatdev"], required: true },
     players: { type: [matchPlayerSchema], required: true },
     winner: { type: Schema.Types.ObjectId, ref: "User", default: null },
     scores: {

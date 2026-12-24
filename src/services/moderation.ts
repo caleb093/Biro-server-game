@@ -2,6 +2,7 @@ import User from "../models/userSchema";
 import { Challenge } from "../models/challengeSchema";
 import { matchManager } from "../managers/matchManager";
 import { matchmaker } from "../managers/matchmaker";
+import { beatDev } from "../managers/beatDev";
 import { disconnectUser } from "../sockets";
 import { invalidateLeaderboard } from "./leaderboard";
 import { logAdminCoins } from "./coinHistory";
@@ -18,7 +19,8 @@ export type BanResult =
 
 // Ban: saved first, then the player is put out of the game straight away — a live
 // match is forfeited (the opponent wins), they leave the queue, every socket is
-// closed (that closes rematch offers and held challenges as usual) and their
+// closed (that closes rematch offers and held challenges as usual), they're out of
+// the Beat the Dev queue, and their
 // pending challenges are deleted. From then on they can't log in, use the API or
 // connect, and they're off the leaderboard.
 export async function banUser(userId: string, reason: string, adminId: string): Promise<BanResult> {
@@ -29,6 +31,7 @@ export async function banUser(userId: string, reason: string, adminId: string): 
     invalidateLeaderboard();
 
     matchmaker.leave(userId);
+    beatDev.kick(userId);
     const match = matchManager.getMatchForUser(userId);
     if (match) matchManager.forfeit(match.id, userId); // while still connected, so they see it end
     disconnectUser(userId);

@@ -3,10 +3,11 @@ import { ArchetypeId } from "../game/archetypes";
 import { SkinId } from "../game/skins";
 import { TrailId } from "../game/trails";
 import { Seat, Vec2 } from "../game/physics";
-import { BiroPhase, RoundEndReason } from "../game/types";
+import { BiroPhase, MatchSource, RoundEndReason } from "../game/types";
 import { MatchEndReason } from "../models/matchSchema";
 import type { HoldEndReason } from "../managers/challengeHolds";
 import type { RematchClosedReason } from "../managers/rematches";
+import type { BeatDevStatus } from "../models/beatDevSchema";
 
 // The socket protocol in one place. Copy these types to the frontend.
 //
@@ -34,6 +35,13 @@ export interface ClientPayloads {
     challenge_accept: { challengeId: string };                    // ack: { matchId } — or { matchId: null, waiting: true } when held
     challenge_decline: { challengeId: string };
     challenge_cancel: { challengeId: string };
+
+    // Beat the Dev (managers/beatDev.ts)
+    btd_status: void;                                             // ack: { state, me, host } — host only for the Dev, else null
+    btd_join: void;                                               // ack: { me } — needs a bank account (POST /api/beatdev/account) and your one go
+    btd_leave: void;                                              // out of the queue (your go is kept)
+    btd_accept: void;                                             // you're up (btd_me status "called") · ack: { matchId }
+    btd_next: void;                                               // the Dev only: call the next player · ack: { username }
 }
 
 export type AckResponse = ({ success: true } & Record<string, unknown>) | { success: false; error: string };
@@ -71,6 +79,7 @@ export interface PlayerView {
 
 export interface MatchView {
     id: string;
+    source: MatchSource;         // "beatdev": no rating, coins or rematch
     phase: BiroPhase;
     you: Seat | null;
     players: [PlayerView, PlayerView];
@@ -107,6 +116,58 @@ export interface RematchView {
     requested: Seat[];                  // seats (in the finished match) that pressed Rematch
     closed: RematchClosedReason | null; // null = still open
     by: Seat | null;                    // who closed it (null when it expired)
+}
+
+// ── Beat the Dev ────────────────────────────────────────────────────────────
+
+// What everyone sees: the banner.
+export interface BeatDevState {
+    live: boolean;    // running (the banner shows)
+    prize: number;    // naira, for beating the Dev
+    full: boolean;    // no new players right now ("Queue full, try again later")
+}
+
+// Your place in it.
+export interface BeatDevMe {
+    status: "none" | "waiting" | "called" | "playing";
+    position: number | null;    // 1 = front of the queue
+    ahead: number;              // people in front of you
+    etaMs: number | null;       // rough wait: (people ahead + the match on now) × average match length
+    calledUntil: number | null; // epoch ms — accept by then, or you're skipped (status "called")
+}
+
+// A bank account as players see it.
+export interface MaskedAccount {
+    bankName: string;
+    accountName: string;
+    last4: string;
+}
+
+// The Dev's panel (and the admin site's, with accounts).
+export interface BeatDevHost {
+    status: BeatDevStatus;
+    slots: number;
+    prize: number;
+    used: number;               // slots taken: waiting + playing + played this batch
+    played: number;             // matches started this batch (not counting void ones)
+    queue: { userId: string; username: string; joinedAt: number; online: boolean; called: boolean; account?: MaskedAccount }[];
+    calling: { userId: string; username: string; until: number } | null;
+    playing: { matchId: string; userId: string; username: string; startedAt: number } | null;
+    avgMatchMs: number;
+}
+
+// Why the server took you out of the queue.
+//   skipped — called, didn't accept in time · offline — gone longer than the grace
+//   removed — by an admin · ended — Beat the Dev was switched off
+//   already_played — your go (or your bank account's) was used meanwhile
+export type BeatDevRemovedReason = "skipped" | "offline" | "removed" | "ended" | "already_played";
+
+export interface BeatDevResultView {
+    matchId: string;
+    result: "win" | "loss" | "draw" | "void"; // void: it broke on the Dev's side — doesn't count
+    prize: number;                            // what a win pays (the payout is pending until the Dev sends it)
+    account: MaskedAccount;
+    requeued: boolean;                        // void: you're back at the front of the queue
 }
 
 export interface ServerToClientEvents {
@@ -167,6 +228,12 @@ export interface ServerToClientEvents {
     challenge_cancelled: (data: { challengeId: string }) => void;
     challenge_hold: (data: { challengeId: string; startsAt: number | null }) => void;   // to both players
     challenge_hold_ended: (data: { challengeId: string; reason: HoldEndReason }) => void; // challenge is pending again (unless "gone")
+
+    btd_state: (data: BeatDevState) => void;            // to everyone, whenever it changes
+    btd_me: (data: BeatDevMe) => void;                  // while you're in it, whenever your place changes
+    btd_host: (data: BeatDevHost | null) => void;       // to the Dev (null: you're not the Dev any more)
+    btd_removed: (data: { reason: BeatDevRemovedReason }) => void;
+    btd_result: (data: BeatDevResultView) => void;      // to the player, after their match
 }
 
 export interface SocketData {

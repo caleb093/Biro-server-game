@@ -24,6 +24,17 @@ export interface IUserBan {
     by: Types.ObjectId; // the admin who banned them (models/adminSchema.ts)
 }
 
+// Where a Beat the Dev prize goes (managers/beatDev.ts). Checked with the bank
+// (services/flutterwave.ts) when it's added, then locked: only an admin can clear it.
+// Private: never sent to clients except masked (bank, name, last 4 digits).
+export interface IPayoutAccount {
+    bankCode: string;
+    bankName: string;
+    accountNumber: string; // 10-digit NUBAN
+    accountName: string;   // as the bank has it
+    verifiedAt: Date;
+}
+
 export interface IUser {
     username: string;       // display casing, as the player typed it
     usernameLower: string;  // unique key — usernames are case-insensitive
@@ -39,6 +50,7 @@ export interface IUser {
     appliedMatchIds: string[]; // last few match ids already counted in stats + rating (makes result writes retry-safe)
     lastSeenAt: Date | null;   // last time they came online or went offline (had the game open); null = not since this was added
     ban: IUserBan | null;
+    payoutAccount?: IPayoutAccount; // never selected by default
     createdAt: Date;
     updatedAt: Date;
 }
@@ -95,6 +107,17 @@ const banSchema = new Schema<IUserBan>(
     { _id: false }
 );
 
+const payoutAccountSchema = new Schema<IPayoutAccount>(
+    {
+        bankCode: { type: String, required: true },
+        bankName: { type: String, required: true },
+        accountNumber: { type: String, required: true, match: /^\d{10}$/ },
+        accountName: { type: String, required: true },
+        verifiedAt: { type: Date, required: true },
+    },
+    { _id: false }
+);
+
 const userSchema = new Schema<IUser>(
     {
         username: { type: String, required: true, trim: true, match: USERNAME_REGEX },
@@ -111,6 +134,7 @@ const userSchema = new Schema<IUser>(
         appliedMatchIds: { type: [String], select: false, default: undefined },
         lastSeenAt: { type: Date, default: null },
         ban: { type: banSchema, default: null },
+        payoutAccount: { type: payoutAccountSchema, default: undefined, select: false },
     },
     { timestamps: true }
 );
@@ -137,6 +161,12 @@ userSchema.index({ "ban.at": -1 }, { name: "banned", partialFilterExpression: BA
 userSchema.index(
     { email: 1 },
     { name: "email_unique", unique: true, partialFilterExpression: { email: { $type: "string" } } }
+);
+
+// One player per bank account (Beat the Dev prizes). Partial — only accounts with one take part.
+userSchema.index(
+    { "payoutAccount.bankCode": 1, "payoutAccount.accountNumber": 1 },
+    { name: "payout_account_unique", unique: true, partialFilterExpression: { "payoutAccount.accountNumber": { $type: "string" } } }
 );
 
 // Keep the lookup key in sync with the display name.

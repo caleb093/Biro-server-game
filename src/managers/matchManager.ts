@@ -432,6 +432,7 @@ class MatchManager {
         match.status = "complete";
         match.phase = "complete";
         match.endReason = reason;
+        match.winnerSeat = winnerSeat;
         match.phaseEndsAt = null;
         match.roundEndsAt = null;
 
@@ -553,6 +554,7 @@ class MatchManager {
         });
         return {
             id: match.id,
+            source: match.source,
             phase: match.phase,
             you,
             players: [playerView(match.players[0]), playerView(match.players[1])],

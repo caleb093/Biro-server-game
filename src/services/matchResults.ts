@@ -24,7 +24,7 @@ import { bestEffort } from "../utils/bestEffort";
 // their new rating would be wrong. A player's own rating is re-read every attempt
 // and only written if it hasn't changed since the read (games count as a
 // version), so two results landing at once can't overwrite each other.
-// Abandoned matches (both players gone) aren't counted at all.
+// Abandoned matches (both players gone) and Beat the Dev matches aren't counted at all.
 //
 // Once a player is updated, two history writes follow, outside the retry: their
 // rating after (on the Match record) and the coins they got (coin history). They
@@ -76,7 +76,8 @@ export async function recordMatchResult(result: MatchResult): Promise<MatchRewar
 const snapshotOf = (r: IUserRating): IRatingSnapshot => ({ value: r.value, rd: r.rd, vol: r.vol, ratedAt: r.ratedAt });
 
 async function writeResult(r: MatchResult): Promise<MatchRewards[]> {
-    const rated = r.endReason !== "abandoned";
+    // Beat the Dev matches are just for the prize: no rating, stats or coins.
+    const rated = r.endReason !== "abandoned" && r.source !== "beatdev";
 
     // Both players' current ratings (and whether an earlier attempt already counted this match).
     const users = rated
@@ -118,7 +119,7 @@ async function writeResult(r: MatchResult): Promise<MatchRewards[]> {
         }
     }
 
-    // Nobody played it out — keep the record, but leave stats and ratings alone.
+    // Nobody played it out, or Beat the Dev — keep the record, but leave stats and ratings alone.
     if (!rated) return [];
 
     const today = bonusDay(r.endedAt);

@@ -17,6 +17,9 @@ export interface Loadout {
 //   settling   — a flick was simulated; clients are playing it back
 //   round-over — round decided; short intermission before the next placement
 //   complete   — match over (the match is removed from memory right after)
+// Where a match came from. "beatdev" = Beat the Dev (managers/beatDev.ts): unrated, no coins.
+export type MatchSource = "matchmaking" | "challenge" | "rematch" | "beatdev";
+
 export type BiroPhase = "setup" | "aim" | "settling" | "round-over" | "complete";
 
 export interface BiroPlayer {
@@ -37,7 +40,7 @@ export interface BiroPlayer {
 
 export interface BiroMatch {
     id: string;
-    source: "matchmaking" | "challenge" | "rematch";
+    source: MatchSource;
     createdAt: number;
     status: "active" | "complete";
     phase: BiroPhase;
@@ -54,6 +57,7 @@ export interface BiroMatch {
     pendingOutcome: { winnerSeat: Seat | null; reason: RoundEndReason } | null; // decided while settling
 
     endReason?: MatchEndReason;
+    winnerSeat?: Seat | null;    // set when it completes (null = draw), before the completion listeners run
 
     // runtime only — never sent to clients
     phaseTimer?: NodeJS.Timeout;
